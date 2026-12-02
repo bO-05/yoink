@@ -8,6 +8,8 @@ import { aiAvailable, aiStats } from "./ai.ts";
 import { allHubs, createHub, flushAll, getHub, handoff, instance, newConn, onClose, onMessage, setSiteUrl, stats } from "./hub.ts";
 import { loadRecap } from "./store.ts";
 
+const APP_VERSION = "1.0.1";
+
 export const config: Config = {
   path: "/api/*",
 };
@@ -102,7 +104,7 @@ export default async (req: Request, context: Context) => {
   }
 
   if (path === "/api/health") {
-    return json({ ok: true, instance: instance.id, deployId: instance.deployId, uptimeMs: Date.now() - instance.bootedAt, handoff });
+    return json({ ok: true, version: APP_VERSION, instance: instance.id, deployId: instance.deployId, uptimeMs: Date.now() - instance.bootedAt, handoff });
   }
 
   return json({ error: "Not found" }, { status: 404 });

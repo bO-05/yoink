@@ -147,7 +147,7 @@ export default function How() {
             {
               icon: "counterclockwise-arrows-button",
               t: "Deploy mid-party, nobody notices",
-              d: "On shutdown the server saves every room to Blobs and closes sockets with code 1012. Clients reconnect within 50 ms, the new instance restores the room and re-arms its timers, and the game carries on.",
+              d: "When a new deploy goes live, the old server notices it has been replaced, saves every room to Blobs and closes its sockets with code 1012. Clients reconnect to the new deploy in about 300 ms, it restores the room and re-arms the turn clock, and the game carries on. The same path covers scale-to-zero and onShutdown.",
             },
             {
               icon: "shield",

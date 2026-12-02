@@ -15,7 +15,7 @@ A party game is stateful and live, so YOINK! runs on one long-lived Netlify Serv
 | Everyone sees the same moment | One WebSocket per player through `upgradeWebSocket()` on `/api/ws`. The server broadcasts state, unwrap/yoink effects, reactions and "who's eyeing which gift". |
 | A turn clock that never stalls | Each turn's deadline is a real timer in the server process. When it fires, the server plays a fair move for that player, even if nobody is connected. |
 | Bots that think on their own | Bot brains run in the server. They glance at gifts (players see them looking), wait a human-ish moment, then decide using taste, greed and how hotly a gift is contested. |
-| Surviving deploys and scale-to-zero | Rooms are snapshotted to **Netlify Blobs** after changes. `onShutdown` flushes every room and closes sockets with code `1012`. Clients reconnect at once, the new instance restores the room from Blobs and re-arms its timers. |
+| Surviving deploys and scale-to-zero | Rooms are snapshotted to **Netlify Blobs** after changes. When a new deploy goes live, the superseded instance notices (it polls which deploy is published), flushes every room and closes sockets with code `1012`; `onShutdown` does the same on scale-down. Clients reconnect at once (about 300 ms in testing), and the new instance restores the room from Blobs and re-arms its timers. |
 | Observability | `onHealthCheck` reports rooms, sockets and players as named metrics. `/api/stats` powers the live panels on the landing and `/how` pages. |
 | A fair referee | Every move is validated on the server. Wrapped gift contents and gift givers are never sent to browsers before the reveal. Messages are size-capped and rate-limited. |
 
