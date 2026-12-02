@@ -30,7 +30,7 @@ export function Landing() {
         .then((s) => alive && setStats(s))
         .catch(() => {});
     load();
-    const i = setInterval(load, 5000);
+    const i = setInterval(() => document.visibilityState === "visible" && load(), 6000);
     return () => {
       alive = false;
       clearInterval(i);

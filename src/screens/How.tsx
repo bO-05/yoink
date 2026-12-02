@@ -26,7 +26,7 @@ export default function How() {
         })
         .catch(() => alive && setErr(true));
     load();
-    const i = setInterval(load, 2000);
+    const i = setInterval(() => document.visibilityState === "visible" && load(), 3000);
     return () => {
       alive = false;
       clearInterval(i);
@@ -63,7 +63,7 @@ export default function How() {
               <span className="live-dot" />
               <strong>This server, right now</strong>
             </div>
-            <span className="dim small">refreshes every 2s from /api/stats</span>
+            <span className="dim small">refreshes every 3s from /api/stats</span>
           </div>
           {st ? (
             <div className="stat-grid">
