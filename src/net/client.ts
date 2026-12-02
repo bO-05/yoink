@@ -132,20 +132,23 @@ export class GameClient {
   ) {
     this.code = code;
     this.guest = !!opts.guest;
-    const id = loadIdentity(code, this.guest);
+    // Pure spectator / Stage Mode never reuses the host's localStorage player identity!
+    const id = opts.spectate ? null : loadIdentity(code, this.guest);
     let nonce: string | undefined;
-    try {
-      const nk = `yoink:nonce:${code}`;
-      nonce = sessionStorage.getItem(nk) ?? undefined;
-      if (!nonce) {
-        nonce =
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-            ? crypto.randomUUID()
-            : Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10);
-        sessionStorage.setItem(nk, nonce);
+    if (!opts.spectate) {
+      try {
+        const nk = `yoink:nonce:${code}`;
+        nonce = sessionStorage.getItem(nk) ?? undefined;
+        if (!nonce) {
+          nonce =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10);
+          sessionStorage.setItem(nk, nonce);
+        }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
     }
     this.hello = {
       t: "hello",
@@ -305,9 +308,12 @@ export class GameClient {
         break;
       }
       case "pong": {
-        const rtt = Date.now() - msg.at;
+        const rtt = Math.max(1, Date.now() - msg.at);
         this.offset = msg.serverNow - (msg.at + rtt / 2);
-        this.set({ latencyMs: rtt });
+        // Smooth out cold-boot initial connect spikes so the topbar shows steady network RTT
+        const prev = this.state.latencyMs;
+        const shown = prev == null ? Math.min(rtt, 999) : Math.round(prev * 0.4 + Math.min(rtt, 999) * 0.6);
+        this.set({ latencyMs: shown });
         break;
       }
       case "gone":

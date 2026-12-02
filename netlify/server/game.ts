@@ -30,7 +30,7 @@ import {
 import { TURN_GRACE_MS } from "../../src/shared/timing.ts";
 export { TURN_GRACE_MS };
 
-export const DUEL_MS = 4500;
+export const DUEL_MS = 5200;
 
 export interface PlayerState {
   id: string;

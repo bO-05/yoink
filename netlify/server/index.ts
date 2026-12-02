@@ -31,7 +31,7 @@ import {
 } from "./hub.ts";
 import { loadRecap, warmStore } from "./store.ts";
 
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.1.0";
 
 export const config: Config = {
   path: "/api/*",
@@ -77,8 +77,10 @@ function originAllowed(req: Request): boolean {
     const o = new URL(origin);
     const reqUrl = new URL(req.url);
     if (o.host === reqUrl.host) return true;
-    if (o.hostname === "localhost" || o.hostname === "127.0.0.1") return true;
-    if (o.hostname.endsWith(".netlify.app")) return true;
+    // Allow this project's own Netlify deploy previews (e.g. <id>--yoink-party.netlify.app)
+    if (o.hostname.endsWith(`--${reqUrl.hostname}`)) return true;
+    // Allow localhost only during local development
+    if (instance.region === "local" && (o.hostname === "localhost" || o.hostname === "127.0.0.1")) return true;
     return false;
   } catch {
     return false;
@@ -178,15 +180,18 @@ export default async (req: Request, context: Context) => {
 
   const recapMatch = path.match(/^\/api\/recap\/([A-Za-z]{4})$/);
   if (recapMatch) {
+    if (!allowWindow(lookups, ip, 40, 60_000)) {
+      return json({ error: "Too many lookups" }, { status: 429 });
+    }
     const code = normalizeCode(recapMatch[1]);
     const live = allHubs().get(code)?.game.s.recap;
     const recap = live?.story ? live : await loadRecap(code);
     if (!recap) return json({ error: "No recap yet" }, { status: 404 });
-    // Completed recaps are cached durably on Netlify's CDN so viral links use zero server compute.
+    // Completed recaps are cached durably on Netlify's CDN with fast SWR for Round 2 updates.
     const cacheHeaders: Record<string, string> = recap.story
       ? {
-          "cache-control": "public, max-age=60",
-          "netlify-cdn-cache-control": "public, max-age=86400, durable",
+          "cache-control": "public, max-age=30",
+          "netlify-cdn-cache-control": "public, max-age=120, stale-while-revalidate=600, durable",
         }
       : { "cache-control": "no-store" };
     return json(recap, { headers: cacheHeaders });

@@ -8,13 +8,36 @@ const paperCache = new Map<string, THREE.CanvasTexture>();
 const iconCache = new Map<string, THREE.Texture>();
 const loader = new THREE.TextureLoader();
 
+let webglCached: boolean | null = null;
+/** Memoized WebGL check so we never leak throwaway browser contexts on re-render. */
 export function hasWebGL(): boolean {
+  if (webglCached !== null) return webglCached;
   try {
     const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    const gl = c.getContext("webgl2") || c.getContext("webgl");
+    webglCached = !!gl;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
-    return false;
+    webglCached = false;
   }
+  return webglCached;
+}
+
+let snowSpriteTex: THREE.CanvasTexture | null = null;
+function getSnowSpriteTexture(): THREE.CanvasTexture {
+  if (snowSpriteTex) return snowSpriteTex;
+  const c = document.createElement("canvas");
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  g.addColorStop(0, "rgba(255,250,240,1)");
+  g.addColorStop(0.55, "rgba(255,250,240,0.75)");
+  g.addColorStop(1, "rgba(255,250,240,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  snowSpriteTex = new THREE.CanvasTexture(c);
+  return snowSpriteTex;
 }
 
 function shadeHex(hex: string, amt: number): string {
@@ -403,9 +426,11 @@ export function createSnowPoints(count = 220, spread = 14, height = 8): THREE.Po
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   const mat = new THREE.PointsMaterial({
     color: 0xfff8ec,
-    size: 0.075,
+    map: getSnowSpriteTexture(),
+    size: 0.14,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.85,
+    alphaTest: 0.02,
     depthWrite: false,
   });
   return new THREE.Points(geo, mat);

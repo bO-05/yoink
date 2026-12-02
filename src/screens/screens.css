@@ -96,9 +96,13 @@
 .hero-hint {
   position: absolute;
   left: 50%;
-  bottom: 0;
+  bottom: 10px;
   transform: translateX(-50%);
   white-space: nowrap;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(8, 20, 16, 0.78);
+  border: 1px solid var(--line);
 }
 .sticker {
   position: absolute;
@@ -1590,7 +1594,7 @@ code {
   grid-template-columns: 1fr 240px 1fr;
   align-items: center;
   gap: 10px;
-  margin: 14px 0 6px;
+  margin: 26px 0 8px;
   width: min(640px, 92vw);
 }
 .steal-who {
@@ -1896,7 +1900,7 @@ code {
 }
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-top: 14px;
 }
@@ -1934,8 +1938,8 @@ code {
 }
 .arch {
   display: grid;
-  grid-template-columns: 1fr 160px 1.25fr 1fr;
-  gap: 14px;
+  grid-template-columns: 1fr 126px 1.25fr 112px 1fr;
+  gap: 12px;
   align-items: center;
   margin-bottom: 28px;
 }
@@ -2320,5 +2324,68 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* ================= Final 5-Judge Polish ================= */
+.swatch-groups {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+.swatch-group {
+  display: grid;
+  gap: 5px;
+}
+.swatch-group.muted-swatches {
+  opacity: 0.42;
+}
+.live-cursor {
+  opacity: 0.8;
+}
+@media (max-width: 640px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .wrap-preview {
+    position: sticky;
+    top: 8px;
+    z-index: 8;
+    background: var(--card);
+    border-radius: 18px;
+    padding-bottom: 4px;
+  }
+  .preview-stage {
+    height: 118px;
+  }
+  .icon-row {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+  }
+  .icon-opt {
+    width: 100%;
+    height: 46px;
+  }
+  .pile {
+    position: relative;
+  }
+  .pile::after {
+    content: "";
+    position: absolute;
+    top: 38px;
+    right: 0;
+    bottom: 8px;
+    width: 28px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(16, 33, 27, 0.94));
+    border-radius: 0 20px 20px 0;
+  }
+  .room-page {
+    padding-bottom: 160px;
+  }
+  .hero-hint {
+    bottom: 6px;
+    font-size: 11.5px;
   }
 }

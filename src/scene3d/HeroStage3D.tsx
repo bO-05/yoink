@@ -76,18 +76,22 @@ export default function HeroStage3D() {
     const el = hostRef.current;
     if (!el) return;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      return;
+    }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
-    camera.position.set(0, 4.15, 7.35);
-    camera.lookAt(0, 1.25, 0.15);
+    camera.position.set(0, 4.45, 7.95);
+    camera.lookAt(0, 1.35, 0.1);
 
     // Warm fireplace key light + emerald rim + festive tree point glow
     scene.add(new THREE.AmbientLight(0xd9f2e6, 0.72));
@@ -245,8 +249,8 @@ export default function HeroStage3D() {
       // Gentle ambient rotation + pointer parallax
       const autoYaw = reduced ? 0 : Math.sin(t * 0.25) * 0.12;
       stage.rotation.y += (autoYaw + targetYaw - stage.rotation.y) * Math.min(1, dt * 4);
-      camera.position.y += (4.15 + targetPitch * 1.4 - camera.position.y) * Math.min(1, dt * 4);
-      camera.lookAt(0, 1.25, 0.15);
+      camera.position.y += (4.45 + targetPitch * 1.2 - camera.position.y) * Math.min(1, dt * 4);
+      camera.lookAt(0, 1.35, 0.1);
 
       // Twinkling tree bulbs + spinning gold star
       tree.star.rotation.y = t * 1.2;

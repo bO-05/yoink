@@ -97,6 +97,6 @@ export function line(
 /** How fiercely a bot pulls per 50ms tick in a YOINK Showdown duel. */
 export function botDuelPullChance(bot: PlayerState, isThief: boolean): number {
   const greed = bot.persona?.greed ?? 0.5;
-  // ~4-7 taps/sec equivalent: humans tapping actively beat bots ~80% of the time, idle humans lose!
-  return (isThief ? 0.24 : 0.2) + greed * 0.14;
+  // ~3-5 taps/sec equivalent: thrilling & fair even on mobile latency; active humans win ~80%!
+  return (isThief ? 0.14 : 0.12) + greed * 0.09;
 }

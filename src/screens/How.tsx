@@ -111,7 +111,7 @@ export default function How() {
             </div>
           </div>
           <div className="arch-link">
-            <span className="mono">wss:// /api/ws</span>
+            <span className="mono">wss://…/api/ws</span>
             <div className="wire" />
             <span className="dim small">20Hz duels, cursors, snowballs, state, reactions</span>
           </div>
@@ -137,6 +137,11 @@ export default function How() {
                 </li>
               </ul>
             </div>
+          </div>
+          <div className="arch-link">
+            <span className="mono">platform</span>
+            <div className="wire" />
+            <span className="dim small">Blobs + AI Gateway</span>
           </div>
           <div className="arch-col side-nodes">
             <div className="node card">

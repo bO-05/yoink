@@ -98,7 +98,10 @@ export function LiveCanvas() {
             <motion.div
               key={c.playerId}
               className="live-cursor"
-              animate={{ left: `${c.x * 100}%`, top: `${c.y * 100}%` }}
+              animate={{
+                left: `${Math.max(6, Math.min(58, c.x * 66))}%`,
+                top: `${Math.max(20, Math.min(68, c.y * 72))}%`,
+              }}
               transition={{ type: "spring", stiffness: 220, damping: 24 }}
               style={{ ["--pc" as string]: playerColor(p) }}
             >

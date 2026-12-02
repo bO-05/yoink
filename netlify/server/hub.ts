@@ -1004,8 +1004,11 @@ setInterval(() => {
     if (hub.conns.size === 0 && now - hub.lastActivity > 20 * 60_000) {
       void trackWork(
         hub.flush().finally(() => {
-          hub.dispose();
-          rooms.delete(code);
+          // Re-check in case a player reconnected while the Blob snapshot was flushing
+          if (hub.conns.size === 0 && rooms.get(code) === hub) {
+            hub.dispose();
+            rooms.delete(code);
+          }
         }),
       );
     }

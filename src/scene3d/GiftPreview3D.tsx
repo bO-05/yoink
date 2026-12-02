@@ -34,7 +34,12 @@ export default function GiftPreview3D({
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      return;
+    }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -42,8 +47,8 @@ export default function GiftPreview3D({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
-    camera.position.set(0, 1.55, 3.35);
-    camera.lookAt(0, 0.65, 0);
+    camera.position.set(0, 2.05, 4.45);
+    camera.lookAt(0, 0.85, 0);
 
     scene.add(new THREE.AmbientLight(0xd9f2e6, 0.85));
     const key = new THREE.DirectionalLight(0xffd79b, 1.8);

@@ -259,9 +259,9 @@ function WrapForm({
 
   const suggestions = useMemo(() => suggestIcons(title, 6), [title]);
   const shownIcon = icon ?? suggestions[0] ?? "wrapped-gift";
-  // Always show 6 tactile options inline so the row never looks barren!
+  // 5 inline suggestions + "•••" = crisp 6-item single row even on 390px phones!
   const inlineIcons = useMemo(
-    () => [...new Set([shownIcon, ...suggestions, ...FEATURED_ICONS])].slice(0, 6),
+    () => [...new Set([shownIcon, ...suggestions, ...FEATURED_ICONS])].slice(0, 5),
     [shownIcon, suggestions],
   );
 
@@ -321,7 +321,7 @@ function WrapForm({
             </>
           )}
         </div>
-        <p className="dim small center">{webgl ? "Drag to spin 360° · lid seals when you wrap" : "Lid shuts tight when you wrap"}</p>
+        <p className="dim small center">{webgl ? "Drag to spin 360° · seals on wrap" : "Lid shuts tight on wrap"}</p>
       </div>
 
       <div className="wrap-fields">
@@ -440,30 +440,42 @@ function WrapForm({
               </button>
             ))}
           </div>
-          <div className="swatch-row" aria-label="Paper and ribbon colors">
-            {PAPER_COLORS.map((c, i) => (
-              <button
-                type="button"
-                key={c}
-                className={`swatch ${wrap.paper === i ? "on" : ""}`}
-                style={{ background: c }}
-                onClick={() => setWrap({ ...wrap, paper: i })}
-                aria-label={`Paper color ${i + 1}`}
-                aria-pressed={wrap.paper === i}
-              />
-            ))}
-            <span className="swatch-sep" />
-            {RIBBON_COLORS.map((c, i) => (
-              <button
-                type="button"
-                key={c}
-                className={`swatch ribbon ${wrap.ribbon === i ? "on" : ""}`}
-                style={{ background: c }}
-                onClick={() => setWrap({ ...wrap, ribbon: i })}
-                aria-label={`Ribbon color ${i + 1}`}
-                aria-pressed={wrap.ribbon === i}
-              />
-            ))}
+          <div className="swatch-groups">
+            <div className={`swatch-group ${wrap.pattern === "kraft" ? "muted-swatches" : ""}`}>
+              <span className="dim small">
+                Paper color{wrap.pattern === "kraft" ? " (natural kraft)" : ""}
+              </span>
+              <div className="swatch-row" aria-label="Paper color">
+                {PAPER_COLORS.map((c, i) => (
+                  <button
+                    type="button"
+                    key={c}
+                    disabled={wrap.pattern === "kraft"}
+                    className={`swatch ${wrap.paper === i && wrap.pattern !== "kraft" ? "on" : ""}`}
+                    style={{ background: c }}
+                    onClick={() => setWrap({ ...wrap, paper: i })}
+                    aria-label={`Paper color ${i + 1}`}
+                    aria-pressed={wrap.paper === i && wrap.pattern !== "kraft"}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="swatch-group">
+              <span className="dim small">Ribbon color</span>
+              <div className="swatch-row" aria-label="Ribbon color">
+                {RIBBON_COLORS.map((c, i) => (
+                  <button
+                    type="button"
+                    key={c}
+                    className={`swatch ribbon ${wrap.ribbon === i ? "on" : ""}`}
+                    style={{ background: c }}
+                    onClick={() => setWrap({ ...wrap, ribbon: i })}
+                    aria-label={`Ribbon color ${i + 1}`}
+                    aria-pressed={wrap.ribbon === i}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 

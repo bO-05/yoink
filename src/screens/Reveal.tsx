@@ -179,7 +179,7 @@ export function RecapView({
       <motion.section className="card story" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
         <Icon slug="person-elf" size={64} />
         <div>
-          <p className="eyebrow">Pip the elf's recap {recap.aiPowered ? "· via Netlify AI Gateway" : ""}</p>
+          <p className="eyebrow">Pip the elf's recap</p>
           {recap.story ? (
             <motion.p key={recap.story} className="story-text" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               {recap.story}

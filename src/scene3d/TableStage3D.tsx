@@ -57,18 +57,22 @@ export default function TableStage3D({
     const el = hostRef.current;
     if (!el) return;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      return;
+    }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
-    camera.position.set(0, 5.9, 8.6);
-    camera.lookAt(0, 0.65, 0);
+    camera.position.set(0, 6.45, 9.4);
+    camera.lookAt(0, 0.55, 0);
 
     // Warm holiday lodge lighting
     scene.add(new THREE.AmbientLight(0xd9f2e6, 0.72));
@@ -444,12 +448,12 @@ export default function TableStage3D({
       // Camera swoops in dynamically during a live 20Hz YOINK Showdown!
       const isDuel = !!cur.duel;
       const targetCam = isDuel
-        ? new THREE.Vector3(0, 2.75, 5.15)
+        ? new THREE.Vector3(0, 2.75, 5.25)
         : cur.stageMode
-          ? new THREE.Vector3(0, 5.4, 7.9)
-          : new THREE.Vector3(0, 6.0, 8.6);
+          ? new THREE.Vector3(0, 5.9, 8.6)
+          : new THREE.Vector3(0, 6.45, 9.4);
       camera.position.lerp(targetCam, Math.min(1, dt * 4.5));
-      camera.lookAt(0, isDuel ? 1.45 : 0.65, isDuel ? 0.85 : 0);
+      camera.lookAt(0, isDuel ? 1.45 : 0.55, isDuel ? 0.85 : 0);
 
       // Gentle tabletop orbit when not in a duel
       if (!dragging && !reduced && !isDuel) orbitYaw += dt * 0.1;
@@ -566,7 +570,8 @@ export default function TableStage3D({
   return (
     <div className={`table-3d-wrap card ${stageMode ? "stage-3d" : ""}`} ref={hostRef}>
       <span className="pill stage-3d-badge">
-        <span className="live-dot" /> Live 3D WebGL Table · drag to orbit · tap any 3D gift
+        <span className="live-dot" /> Live 3D Table
+        <span className="hide-sm"> · drag to orbit · tap any 3D gift</span>
       </span>
     </div>
   );
