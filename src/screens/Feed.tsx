@@ -8,6 +8,7 @@ const KIND_ICON: Record<FeedItem["kind"], string> = {
   leave: "door",
   open: "wrapped-gift",
   steal: "ninja",
+  block: "shield",
   frozen: "ice",
   swap: "shuffle-tracks-button",
   keep: "locked",
@@ -30,7 +31,13 @@ export function Feed({ compact }: { compact?: boolean }) {
             const actor = player(f.actor);
             if (f.kind === "say" && actor) {
               return (
-                <motion.li key={f.id} className="feed-say" layout initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+                <motion.li
+                  key={f.id}
+                  className="feed-say"
+                  layout
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                >
                   <Avatar player={actor} size={28} />
                   <div className="bubble">
                     <span className="dim small">{actor.name}</span>
@@ -40,7 +47,13 @@ export function Feed({ compact }: { compact?: boolean }) {
               );
             }
             return (
-              <motion.li key={f.id} className={`feed-item k-${f.kind}`} layout initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+              <motion.li
+                key={f.id}
+                className={`feed-item k-${f.kind}`}
+                layout
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+              >
                 <Icon slug={KIND_ICON[f.kind]} size={22} />
                 <span>{f.text}</span>
               </motion.li>

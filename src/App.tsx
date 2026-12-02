@@ -35,8 +35,10 @@ export function App() {
   const path = usePath();
   let view;
   const room = path.match(/^\/p\/([A-Za-z]{4})\/?$/);
+  const stage = path.match(/^\/stage\/([A-Za-z]{4})\/?$/);
   const recap = path.match(/^\/recap\/([A-Za-z]{4})\/?$/);
   if (room) view = <Room key={room[1]} code={normalizeCode(room[1])} />;
+  else if (stage) view = <Room key={`stage-${stage[1]}`} code={normalizeCode(stage[1])} forceStage />;
   else if (recap) view = <RecapPage code={normalizeCode(recap[1])} />;
   else if (path.startsWith("/how")) view = <How />;
   else view = <Landing />;

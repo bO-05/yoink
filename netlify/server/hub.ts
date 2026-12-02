@@ -1,17 +1,39 @@
-// Room hub: owns live rooms in this server instance, their sockets, timers and bots.
-// The long-lived Netlify Server process is what makes this possible: turn clocks, bot brains
-// and every open WebSocket live in memory, and rooms are snapshotted to Netlify Blobs so a
-// party survives deploys and scale-to-zero.
+// Room hub: owns live rooms in this server instance, their sockets, 20Hz duel physics,
+// live cursors, snowballs, timers and bot brains.
+// Snapshotted to Netlify Blobs so every party survives deploys and scale-to-zero.
 
 import { randomBytes, randomInt } from "node:crypto";
 import type { ClientMsg, InstanceInfo, ServerMsg, ServerStats } from "../../src/shared/types.ts";
-import { BOT_PERSONAS, ELF_APPRAISALS_GENERIC, GIFT_ICONS, PLAYER_AVATARS, SURPRISE_GIFTS } from "../../src/shared/content.ts";
-import { CODE_ALPHABET, CODE_RE, LIMITS, PAPER_COLORS, PATTERNS, RIBBON_COLORS, sanitizeText } from "../../src/shared/rules.ts";
-import { suggestIcons, ICON_SLUGS } from "../../src/shared/icons.ts";
-import { createRoom, Game, GameError, type GameEvent, type PlayerState, type RoomState, TURN_GRACE_MS } from "./game.ts";
-import { decide, line } from "./bots.ts";
-import { appraise, aiAvailable, tellStory } from "./ai.ts";
-import { loadRoom, saveRoom, saveRecap, deleteRoom } from "./store.ts";
+import {
+  BOT_PERSONAS,
+  ELF_APPRAISALS_GENERIC,
+  GIFT_ICONS,
+  PLAYER_AVATARS,
+  REACTIONS,
+  SURPRISE_GIFTS,
+} from "../../src/shared/content.ts";
+import {
+  CODE_ALPHABET,
+  CODE_RE,
+  LIMITS,
+  PAPER_COLORS,
+  PATTERNS,
+  RIBBON_COLORS,
+  sanitizeText,
+} from "../../src/shared/rules.ts";
+import { ICON_SLUGS, suggestIcons } from "../../src/shared/icons.ts";
+import {
+  createRoom,
+  Game,
+  GameError,
+  type GameEvent,
+  type PlayerState,
+  type RoomState,
+  TURN_GRACE_MS,
+} from "./game.ts";
+import { botDuelPullChance, decide, line } from "./bots.ts";
+import { aiAvailable, appraise, tellStory } from "./ai.ts";
+import { deleteRoom, loadRoom, saveRecap, saveRoom } from "./store.ts";
 
 export interface SocketLike {
   send(data: string): void;
@@ -20,11 +42,16 @@ export interface SocketLike {
 }
 
 interface Conn {
+  id: string;
+  ip: string;
   ws: SocketLike;
   playerId: string | null;
   room: Hub | null;
   bucket: number;
   bucketAt: number;
+  lastCursorAt: number;
+  lastTugAt: number;
+  lastSnowAt: number;
   closed: boolean;
 }
 
@@ -43,17 +70,63 @@ export const instance: InstanceInfo = {
   deployId: process.env.DEPLOY_ID || null,
 };
 
+// 60-slot 1-second ring buffer for messages/min (O(1) memory & CPU, zero leaks).
+const msgRing = new Uint32Array(60);
+let msgRingSec = Math.floor(Date.now() / 1000);
+function recordMsg() {
+  const sec = Math.floor(Date.now() / 1000);
+  if (sec > msgRingSec) {
+    const gap = Math.min(60, sec - msgRingSec);
+    for (let i = 1; i <= gap; i++) msgRing[(msgRingSec + i) % 60] = 0;
+    msgRingSec = sec;
+  }
+  msgRing[sec % 60]++;
+}
+function messagesPerMin(): number {
+  const sec = Math.floor(Date.now() / 1000);
+  const gap = sec - msgRingSec;
+  if (gap >= 60) return 0;
+  let sum = 0;
+  for (let i = 0; i < 60 - gap; i++) sum += msgRing[(msgRingSec - i + 60) % 60];
+  return sum;
+}
+
 export const counters = {
   giftsUnwrapped: 0,
   giftsYoinked: 0,
+  duelsBlocked: 0,
   restoredRooms: 0,
-  messages: [] as number[],
 };
+
+// Background work registry so onShutdown (and waitUntil) never truncates a Blob write or AI recap.
+const pendingWork = new Set<Promise<unknown>>();
+let registerWaitUntil: ((p: Promise<unknown>) => void) | null = null;
+export function setWaitUntilBridge(fn: (p: Promise<unknown>) => void) {
+  registerWaitUntil = fn;
+}
+export function trackWork<T>(p: Promise<T>): Promise<T> {
+  pendingWork.add(p);
+  p.finally(() => pendingWork.delete(p));
+  try {
+    registerWaitUntil?.(p);
+  } catch {
+    /* ignore outside request scope */
+  }
+  return p;
+}
+export async function awaitPendingWork(timeoutMs = 5000) {
+  if (pendingWork.size === 0) return;
+  await Promise.race([
+    Promise.allSettled([...pendingWork]),
+    new Promise((r) => setTimeout(r, timeoutMs)),
+  ]);
+}
 
 const deps = { now: () => Date.now(), random: () => Math.random(), id: makeId };
 const rooms = new Map<string, Hub>();
 const loading = new Map<string, Promise<Hub | null>>();
-let botsThinking = 0;
+const REACTION_SET = new Set(REACTIONS);
+const SURPRISE_TITLES = new Map(SURPRISE_GIFTS.map((g) => [g.title.toLowerCase(), g]));
 
 const randomWrap = () => ({
   pattern: PATTERNS[randomInt(PATTERNS.length)],
@@ -61,19 +134,21 @@ const randomWrap = () => ({
   ribbon: randomInt(RIBBON_COLORS.length),
 });
 
-const SURPRISE_TITLES = new Map(SURPRISE_GIFTS.map((g) => [g.title.toLowerCase(), g]));
-
 export class Hub {
   game: Game;
   conns = new Set<Conn>();
   private turnTimer: NodeJS.Timeout | null = null;
   private phaseTimer: NodeJS.Timeout | null = null;
+  private duelTimer: NodeJS.Timeout | null = null;
   private botTimers = new Set<NodeJS.Timeout>();
   private saveTimer: NodeJS.Timeout | null = null;
   private broadcastQueued = false;
   private disconnectTimers = new Map<string, NodeJS.Timeout>();
   private scheduledTurn = -1;
   private storyFor = -1;
+  private usedLines = new Set<string>();
+  private appraiseCounts = new Map<string, number>();
+  thinkingBots = 0;
   lastActivity = Date.now();
 
   constructor(state: RoomState) {
@@ -84,6 +159,15 @@ export class Hub {
     return this.game.s.code;
   }
 
+  get crowdCount(): number {
+    let n = 0;
+    for (const c of this.conns) {
+      const p = this.game.player(c.playerId);
+      if (!p || p.spectator) n++;
+    }
+    return n;
+  }
+
   // ---------- connections ----------
   attach(conn: Conn, msg: Extract<ClientMsg, { t: "hello" }>) {
     const g = this.game;
@@ -92,10 +176,16 @@ export class Hub {
       const p = g.player(msg.playerId);
       if (p && p.token === msg.token) player = p;
     }
-    const nonce = typeof msg.nonce === "string" && /^[a-z0-9]{8,32}$/i.test(msg.nonce) ? msg.nonce : undefined;
-    if (!player && nonce && !msg.spectate) player = g.s.players.find((p) => p.nonce === nonce && !p.isBot);
+    const nonce =
+      typeof msg.nonce === "string" && /^[a-z0-9-]{8,40}$/i.test(msg.nonce) ? msg.nonce : undefined;
+    if (!player && nonce && !msg.spectate) {
+      player = g.s.players.find((p) => p.nonce === nonce && !p.isBot);
+      if (player) player.nonce = undefined; // single-use nonce
+    }
     if (!player && !msg.spectate && msg.name) {
-      const avatar = PLAYER_AVATARS.includes(msg.avatar ?? "") ? msg.avatar! : PLAYER_AVATARS[randomInt(PLAYER_AVATARS.length)];
+      const avatar = PLAYER_AVATARS.includes(msg.avatar ?? "")
+        ? msg.avatar!
+        : PLAYER_AVATARS[randomInt(PLAYER_AVATARS.length)];
       player = g.join({ name: msg.name, avatar, nonce });
     }
     conn.playerId = player?.id ?? null;
@@ -109,10 +199,10 @@ export class Hub {
         player.connected = true;
         g.touch();
       }
-      // A returning host who'd been replaced doesn't take it back; a host-less room adopts them.
       if (!g.s.hostId && !player.spectator) g.s.hostId = player.id;
     }
     const mine = player ? g.gift(player.broughtGiftId) : undefined;
+    const voterKey = player ? `p:${player.id}` : `s:${conn.id}`;
     this.send(conn, {
       t: "welcome",
       you: {
@@ -120,9 +210,13 @@ export class Hub {
         token: player?.token ?? null,
         spectator: !player || player.spectator,
         myGiftId: mine?.id ?? null,
-        myWrap: mine ? { title: mine.title, icon: mine.icon, hint: mine.hint, wrap: mine.wrap } : null,
+        myWrap: mine
+          ? { title: mine.title, icon: mine.icon, hint: mine.hint, wrap: mine.wrap, secret: mine.secret }
+          : null,
+        myVote: g.s.votes[voterKey] ?? null,
+        wonSecret: g.secretFor(player?.id),
       },
-      room: g.view(Date.now()),
+      room: g.view(Date.now(), this.crowdCount),
       instance,
     });
     this.changed();
@@ -131,7 +225,11 @@ export class Hub {
   detach(conn: Conn) {
     this.conns.delete(conn);
     const id = conn.playerId;
-    if (!id) return;
+    if (!id) {
+      // Spectator left: update crowd count
+      this.changed();
+      return;
+    }
     const stillHere = [...this.conns].some((c) => c.playerId === id);
     if (stillHere) return;
     const p = this.game.player(id);
@@ -178,17 +276,21 @@ export class Hub {
     }
   }
 
-  /** Coalesce state broadcasts, persist, and re-arm clocks after any change. */
   changed() {
     this.lastActivity = Date.now();
     if (!this.broadcastQueued) {
       this.broadcastQueued = true;
       queueMicrotask(() => {
         this.broadcastQueued = false;
-        const view = this.game.view(Date.now());
+        const view = this.game.view(Date.now(), this.crowdCount);
         for (const c of this.conns) {
           const p = this.game.player(c.playerId);
-          this.send(c, { t: "state", room: view, myGiftId: p?.broughtGiftId ?? null });
+          this.send(c, {
+            t: "state",
+            room: view,
+            myGiftId: p?.broughtGiftId ?? null,
+            wonSecret: this.game.secretFor(p?.id),
+          });
         }
       });
     }
@@ -200,7 +302,7 @@ export class Hub {
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
-      void saveRoom(this.game.s);
+      void trackWork(saveRoom(this.game.s));
     }, 800);
   }
 
@@ -210,13 +312,12 @@ export class Hub {
     await saveRoom(this.game.s);
   }
 
-  // ---------- clocks & bots ----------
+  // ---------- clocks, 20Hz duels & bots ----------
   private arm() {
     const s = this.game.s;
-    // Wrapping phase: bots wrap at human-ish speeds; when everyone is done, start shortly after.
     if (s.phase === "wrapping") {
       if (!this.phaseTimer) {
-        for (const p of this.game.seated) if (p.isBot && !p.wrapped) this.botWrap(p);
+        for (const p of this.game.seated) if (p.isBot && !p.wrapped) this.botWrap(p, false);
         const due = Math.max(0, (s.wrapDeadline ?? Date.now()) - Date.now());
         this.phaseTimer = setTimeout(() => {
           this.phaseTimer = null;
@@ -229,6 +330,14 @@ export class Hub {
       clearTimeout(this.phaseTimer);
       this.phaseTimer = null;
     }
+    if (s.phase === "playing" && s.duel) {
+      if (!this.duelTimer) this.startDuelLoop();
+      return;
+    }
+    if (this.duelTimer && !s.duel) {
+      clearInterval(this.duelTimer);
+      this.duelTimer = null;
+    }
     if (s.phase === "playing" && s.turn) {
       if (this.scheduledTurn === s.turn.n) return;
       this.scheduledTurn = s.turn.n;
@@ -238,7 +347,7 @@ export class Hub {
         const n = s.turn.n;
         this.turnTimer = setTimeout(
           () => {
-            if (this.game.s.turn?.n !== n) return;
+            if (this.game.s.turn?.n !== n || this.game.s.duel) return;
             this.apply(() => this.game.timeout());
           },
           Math.max(0, s.turn.deadline - Date.now()),
@@ -250,8 +359,43 @@ export class Hub {
     }
     if (s.phase === "reveal" && this.storyFor !== s.round) {
       this.storyFor = s.round;
-      void this.writeStory();
+      void trackWork(this.writeStory());
     }
+  }
+
+  private startDuelLoop() {
+    if (this.duelTimer) clearInterval(this.duelTimer);
+    this.duelTimer = setInterval(() => {
+      const duel = this.game.s.duel;
+      if (!duel || this.game.s.phase !== "playing") {
+        if (this.duelTimer) clearInterval(this.duelTimer);
+        this.duelTimer = null;
+        return;
+      }
+      const thief = this.game.player(duel.thiefId);
+      const defender = this.game.player(duel.defenderId);
+      // Bots pull live at 20Hz inside the server physics loop!
+      if (thief?.isBot && Math.random() < botDuelPullChance(thief, true)) {
+        duel.thiefTaps++;
+        duel.pos -= 0.105 + Math.random() * 0.04;
+      }
+      if (defender?.isBot && Math.random() < botDuelPullChance(defender, false)) {
+        duel.defenderTaps++;
+        duel.pos += 0.1 + Math.random() * 0.04;
+      }
+      // Subtle spring damping toward center so it feels elastic
+      duel.pos *= 0.992;
+      duel.pos = Math.max(-1, Math.min(1, duel.pos));
+
+      if (duel.pos <= -1 || duel.pos >= 1 || Date.now() >= duel.endsAt) {
+        clearInterval(this.duelTimer!);
+        this.duelTimer = null;
+        const winner: "thief" | "defender" = duel.pos <= 0 ? "thief" : "defender";
+        this.apply(() => this.game.resolveDuel(winner));
+        return;
+      }
+      this.broadcast({ t: "duel", duel });
+    }, 50);
   }
 
   private later(ms: number, fn: () => void) {
@@ -262,11 +406,12 @@ export class Hub {
     this.botTimers.add(t);
   }
 
-  private botWrap(p: PlayerState) {
+  private botWrap(p: PlayerState, hurry: boolean) {
     const taken = new Set(this.game.s.gifts.map((g) => g.title.toLowerCase()));
     const pool = SURPRISE_GIFTS.filter((g) => !taken.has(g.title.toLowerCase()));
     const idea = pool[randomInt(pool.length)] ?? SURPRISE_GIFTS[0];
-    this.later(1800 + randomInt(9000), () => {
+    const delay = hurry ? 350 + randomInt(750) : 1400 + randomInt(5500);
+    this.later(delay, () => {
       if (this.game.s.phase !== "wrapping" || p.wrapped) return;
       this.game.wrap(p.id, { ...idea, wrap: randomWrap() });
       this.afterWrap();
@@ -274,9 +419,15 @@ export class Hub {
   }
 
   private afterWrap() {
+    // In solo mode, the moment the human wraps, hurry remaining bots so the judge enters play fast!
+    if (this.game.s.solo && this.game.s.phase === "wrapping") {
+      const humansDone = this.game.seated.filter((p) => !p.isBot).every((p) => p.wrapped);
+      if (humansDone) {
+        for (const p of this.game.seated) if (p.isBot && !p.wrapped) this.botWrap(p, true);
+      }
+    }
     if (this.game.allWrapped() && this.game.s.phase === "wrapping") {
-      // Everyone's ready: short beat so the "all wrapped" moment lands, then go.
-      this.game.s.wrapDeadline = Math.min(this.game.s.wrapDeadline ?? Infinity, Date.now() + 3200);
+      this.game.s.wrapDeadline = Math.min(this.game.s.wrapDeadline ?? Infinity, Date.now() + 2000);
       if (this.phaseTimer) clearTimeout(this.phaseTimer);
       this.phaseTimer = null;
       this.game.feed({ kind: "system", text: "Every gift is under the tree!" });
@@ -300,28 +451,35 @@ export class Hub {
   }
 
   private botTurn(p: PlayerState, n: number) {
-    botsThinking++;
+    this.thinkingBots++;
     const move = decide(this.game, p, Math.random);
-    const think = 900 + randomInt(1400);
+    const think = 850 + randomInt(1250);
+    // Stream smooth live cursor glances so the tabletop feels visibly alive!
     move.glance.forEach((giftId, i) => {
-      this.later(TURN_GRACE_MS - 600 + think * (i / Math.max(1, move.glance.length)), () => {
-        if (this.game.s.turn?.n !== n) return;
+      const delay = TURN_GRACE_MS - 700 + think * (i / Math.max(1, move.glance.length));
+      this.later(Math.max(250, delay), () => {
+        if (this.game.s.turn?.n !== n || this.game.s.duel) return;
         this.broadcast({ t: "eye", playerId: p.id, giftId });
+        this.broadcast({
+          t: "cursor",
+          playerId: p.id,
+          x: 0.16 + ((giftId.charCodeAt(0) * 19 + i * 29) % 68) / 100,
+          y: 0.25 + ((giftId.charCodeAt(1) * 17 + i * 23) % 52) / 100,
+        });
       });
     });
-    this.later(TURN_GRACE_MS + think + 400, () => {
-      botsThinking = Math.max(0, botsThinking - 1);
-      if (this.game.s.turn?.n !== n || this.game.s.phase !== "playing") return;
+    this.later(TURN_GRACE_MS + think + 250, () => {
+      this.thinkingBots = Math.max(0, this.thinkingBots - 1);
+      if (this.game.s.turn?.n !== n || this.game.s.phase !== "playing" || this.game.s.duel) return;
       this.broadcast({ t: "eye", playerId: p.id, giftId: null });
       this.apply(() => {
         if (move.kind === "open") return this.game.open(p.id, move.giftId);
-        if (move.kind === "steal") return this.game.steal(p.id, move.giftId);
+        if (move.kind === "steal") return this.game.attemptSteal(p.id, move.giftId);
         return this.game.keep(p.id);
       });
     });
   }
 
-  /** Run a game mutation, translate its events into effects, broadcast. */
   apply(fn: () => GameEvent[]): GameEvent[] {
     const events = fn();
     const g = this.game;
@@ -330,8 +488,9 @@ export class Hub {
         counters.giftsUnwrapped++;
         const actor = g.player(e.actor);
         const gift = g.gift(e.giftId)!;
-        // Never reveal who brought what before the reveal: only the unwrapper hears it was their own.
-        const say = actor?.isBot ? line(actor.persona, "open", { gift: gift.title }, Math.random) : undefined;
+        const say = actor?.isBot
+          ? line(actor.persona, "open", { gift: gift.title }, Math.random, this.usedLines, gift.aiReactions)
+          : undefined;
         for (const c of this.conns) {
           const own = e.own && c.playerId === e.actor;
           this.send(c, { t: "fx", kind: own ? "own" : "open", actor: e.actor, giftId: e.giftId, line: say });
@@ -343,26 +502,55 @@ export class Hub {
         const victim = g.player(e.target);
         const gift = g.gift(e.giftId)!;
         const say = actor?.isBot
-          ? line(actor.persona, "steal", { gift: gift.title, victim: victim?.name ?? "" }, Math.random)
+          ? line(
+              actor.persona,
+              "steal",
+              { gift: gift.title, victim: victim?.name ?? "" },
+              Math.random,
+              this.usedLines,
+              gift.aiReactions,
+            )
           : undefined;
         this.broadcast({ t: "fx", kind: "steal", actor: e.actor, target: e.target, giftId: e.giftId, line: say });
         if (say) g.feed({ kind: "say", text: say, actor: e.actor });
         if (victim?.isBot) {
-          const reply = line(victim.persona, "stolen", { thief: actor?.name ?? "", gift: gift.title }, Math.random);
+          const reply = line(
+            victim.persona,
+            "stolen",
+            { thief: actor?.name ?? "", gift: gift.title },
+            Math.random,
+            this.usedLines,
+          );
           if (reply)
-            this.later(1300, () => {
+            this.later(1200, () => {
               g.feed({ kind: "say", text: reply, actor: victim.id });
               g.touch();
               this.changed();
             });
         }
         if (e.frozen) {
-          this.later(1600, () => this.broadcast({ t: "fx", kind: "frozen", actor: e.actor, giftId: e.giftId }));
+          this.later(1500, () => this.broadcast({ t: "fx", kind: "frozen", actor: e.actor, giftId: e.giftId }));
           if (actor?.isBot) {
-            const fz = line(actor.persona, "frozen", { gift: gift.title }, Math.random);
+            const fz = line(actor.persona, "frozen", { gift: gift.title }, Math.random, this.usedLines);
             if (fz) g.feed({ kind: "say", text: fz, actor: e.actor });
           }
         }
+      } else if (e.kind === "block") {
+        counters.duelsBlocked++;
+        const defender = g.player(e.actor);
+        const thief = g.player(e.target);
+        const gift = g.gift(e.giftId)!;
+        const say = defender?.isBot
+          ? line(
+              defender.persona,
+              "frozen",
+              { gift: gift.title, thief: thief?.name ?? "" },
+              Math.random,
+              this.usedLines,
+            )
+          : undefined;
+        this.broadcast({ t: "fx", kind: "block", actor: e.actor, target: e.target, giftId: e.giftId, line: say });
+        if (say) g.feed({ kind: "say", text: say, actor: e.actor });
       } else if (e.kind === "swap") {
         counters.giftsYoinked++;
         this.broadcast({ t: "fx", kind: "swap", actor: e.actor, target: e.target, giftId: e.giftId });
@@ -382,9 +570,9 @@ export class Hub {
       `Players: ${g.seated.map((p) => `${p.name}${p.isBot ? " (bot)" : ""}`).join(", ")}.`,
       ...g.s.gifts.map(
         (x) =>
-          `Gift "${x.title}" brought by ${name(x.broughtBy)}, yoinked ${x.steals} times, path: ${x.trail.map(name).join(" -> ")}, ended with ${name(x.holderId)}${x.frozen ? " (frozen)" : ""}.`,
+          `Gift "${x.title}" (${x.rarity}) brought by ${name(x.broughtBy)}, yoinked ${x.steals} times, path: ${x.trail.map(name).join(" -> ")}, ended with ${name(x.holderId)}${x.frozen ? " (frozen)" : ""}.`,
       ),
-      `Total yoinks: ${recap.totalSteals}.`,
+      `Total yoinks: ${recap.totalSteals}, blocked tug-of-war duels: ${recap.totalBlocks}.`,
       ...recap.awards.map((a) => `Award ${a.title}: ${a.blurb}`),
     ].join("\n");
     const ai = await tellStory(facts);
@@ -393,13 +581,14 @@ export class Hub {
     g.s.recap.aiPowered = !!ai;
     g.touch();
     this.changed();
-    void saveRecap(g.s.recap, round);
+    await saveRecap(g.s.recap, round);
   }
 
   // ---------- messages ----------
   handle(conn: Conn, msg: ClientMsg) {
     const g = this.game;
     const me = conn.playerId;
+    const now = Date.now();
     try {
       switch (msg.t) {
         case "rename":
@@ -439,17 +628,31 @@ export class Hub {
             title,
             icon,
             hint: msg.hint,
+            secret: msg.secret,
             wrap: msg.wrap,
             appraisal: known?.appraisal ?? ELF_APPRAISALS_GENERIC[randomInt(ELF_APPRAISALS_GENERIC.length)],
           });
-          if (!known && aiAvailable()) {
+          // Cap AI appraisals to 2 per player per round to prevent credit spam.
+          const key = `${g.s.round}:${me}`;
+          const used = this.appraiseCounts.get(key) ?? 0;
+          if (!known && aiAvailable() && used < 2) {
+            this.appraiseCounts.set(key, used + 1);
+            const expectedTitle = gift.title;
             const choices = [...new Set([...suggestIcons(title, 12), ...pickSome(GIFT_ICONS.map((i) => i.slug), 40)])];
             const userPickedIcon = ICON_SLUGS.has(msg.icon) && msg.icon !== "wrapped-gift";
-            void appraise(title, gift.hint, choices).then((r) => {
-              if (!r || gift.opened) return;
-              g.setAppraisal(gift.id, r.appraisal, userPickedIcon ? undefined : r.icon);
-              this.changed();
-            });
+            void trackWork(
+              appraise(title, gift.hint, choices).then((r) => {
+                if (!r || gift.opened || gift.title !== expectedTitle) return;
+                g.setAppraisal(gift.id, expectedTitle, {
+                  appraisal: r.appraisal,
+                  rarity: r.rarity,
+                  value: r.value,
+                  icon: userPickedIcon ? undefined : r.icon,
+                  reactions: r.reactions,
+                });
+                this.changed();
+              }),
+            );
           }
           this.afterWrap();
           return;
@@ -465,34 +668,96 @@ export class Hub {
           return;
         case "steal":
           if (!me) return;
-          this.apply(() => g.steal(me, msg.giftId));
+          this.apply(() => g.attemptSteal(me, msg.giftId));
           return;
+        case "tug": {
+          const duel = g.s.duel;
+          if (!duel) return;
+          const isThief = me === duel.thiefId;
+          const isDefender = me === duel.defenderId;
+          const minGap = isThief || isDefender ? 65 : 180; // anti-macro cap (~15Hz players, ~5Hz crowd)
+          if (now - conn.lastTugAt < minGap) return;
+          conn.lastTugAt = now;
+          if (isThief) {
+            duel.thiefTaps++;
+            duel.pos = Math.max(-1, duel.pos - 0.135);
+          } else if (isDefender) {
+            duel.defenderTaps++;
+            duel.pos = Math.min(1, duel.pos + 0.135);
+          } else if (msg.side === "thief") {
+            duel.crowdThief++;
+            duel.pos = Math.max(-1, duel.pos - 0.025);
+          } else if (msg.side === "defender") {
+            duel.crowdDefender++;
+            duel.pos = Math.min(1, duel.pos + 0.025);
+          }
+          return;
+        }
         case "keep":
           if (!me) return;
           this.apply(() => g.keep(me));
           return;
         case "eye":
           if (!me || g.s.turn?.playerId !== me) return;
-          this.broadcast({ t: "eye", playerId: me, giftId: typeof msg.giftId === "string" ? msg.giftId : null }, conn);
+          this.broadcast(
+            { t: "eye", playerId: me, giftId: typeof msg.giftId === "string" ? msg.giftId : null },
+            conn,
+          );
           return;
+        case "cursor": {
+          if (!me || g.s.phase !== "playing") return;
+          if (now - conn.lastCursorAt < 65) return; // max ~15Hz
+          conn.lastCursorAt = now;
+          const x = Number(msg.x);
+          const y = Number(msg.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          this.broadcast(
+            { t: "cursor", playerId: me, x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) },
+            conn,
+          );
+          return;
+        }
         case "shake":
           if (!me || typeof msg.giftId !== "string" || !g.gift(msg.giftId)) return;
           this.broadcast({ t: "shake", playerId: me, giftId: msg.giftId }, conn);
           return;
+        case "snowball": {
+          if (now - conn.lastSnowAt < 450) return;
+          conn.lastSnowAt = now;
+          const x = Number(msg.x);
+          const y = Number(msg.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          const p = g.player(me);
+          this.broadcast({
+            t: "snowball",
+            playerId: me ?? `crowd:${conn.id}`,
+            name: p?.name ?? "Crowd",
+            color: p?.color ?? 3,
+            x: Math.max(0.05, Math.min(0.95, x)),
+            y: Math.max(0.08, Math.min(0.9, y)),
+          });
+          return;
+        }
         case "react": {
-          if (!me) {
-            // spectators can cheer too, anonymously
-          }
           const emoji = typeof msg.emoji === "string" ? Array.from(msg.emoji).slice(0, 2).join("") : "";
           if (!REACTION_SET.has(emoji)) return;
           this.broadcast({ t: "reaction", playerId: me ?? "spectator", emoji });
           return;
         }
-        case "again":
+        case "vote": {
+          if (g.s.phase !== "reveal" || typeof msg.giftId !== "string") return;
+          const voterKey = me ? `p:${me}` : `s:${conn.id}`;
+          g.vote(voterKey, msg.giftId);
+          break;
+        }
+        case "again": {
           if (!me) return;
+          this.clearAllTimers();
+          this.usedLines.clear();
           g.playAgain(me);
           this.scheduledTurn = -1;
           break;
+        }
         case "ping":
           this.send(conn, { t: "pong", at: msg.at, serverNow: Date.now() });
           return;
@@ -509,15 +774,24 @@ export class Hub {
     }
   }
 
-  dispose() {
+  private clearAllTimers() {
     for (const t of this.botTimers) clearTimeout(t);
     this.botTimers.clear();
+    this.thinkingBots = 0;
     if (this.turnTimer) clearTimeout(this.turnTimer);
+    this.turnTimer = null;
     if (this.phaseTimer) clearTimeout(this.phaseTimer);
-    for (const t of this.disconnectTimers.values()) clearTimeout(t);
+    this.phaseTimer = null;
+    if (this.duelTimer) clearInterval(this.duelTimer);
+    this.duelTimer = null;
   }
 
-  /** After a restore from Blobs the in-memory clocks are gone; re-arm everything. */
+  dispose() {
+    this.clearAllTimers();
+    for (const t of this.disconnectTimers.values()) clearTimeout(t);
+    this.disconnectTimers.clear();
+  }
+
   rearmAfterRestore() {
     this.scheduledTurn = -1;
     this.storyFor = this.game.s.recap?.story ? this.game.s.round : -1;
@@ -525,9 +799,6 @@ export class Hub {
     this.changed();
   }
 }
-
-import { REACTIONS } from "../../src/shared/content.ts";
-const REACTION_SET = new Set(REACTIONS);
 
 function pickSome<T>(arr: T[], n: number): T[] {
   const out: T[] = [];
@@ -540,7 +811,7 @@ function fallbackStory(g: Game): string {
   const hot = r.awards.find((a) => a.id === "hot");
   const thief = r.awards.find((a) => a.id === "thief");
   const bits = [
-    `${g.seated.length} guests, ${g.s.gifts.length} mystery boxes and ${r.totalSteals} shameless yoink${r.totalSteals === 1 ? "" : "s"}.`,
+    `${g.seated.length} guests, ${g.s.gifts.length} mystery boxes, ${r.totalSteals} shameless yoink${r.totalSteals === 1 ? "" : "s"}${r.totalBlocks ? ` and ${r.totalBlocks} heroic block${r.totalBlocks === 1 ? "" : "s"}` : ""}.`,
   ];
   if (hot) bits.push(hot.blurb);
   if (thief) bits.push(thief.blurb);
@@ -559,14 +830,15 @@ export function newCode(): string {
 }
 
 export async function createHub(opts: { bots?: number; solo?: boolean }): Promise<Hub> {
-  if (rooms.size > 2000) throw new GameError("busy", "The North Pole is packed. Try again in a minute.");
+  if (rooms.size > 1200) throw new GameError("busy", "The North Pole is packed. Try again in a minute.");
   let code = newCode();
-  // Avoid clobbering a room another instance (or an earlier boot) persisted.
   for (let i = 0; i < 5 && (await loadRoom(code)); i++) code = newCode();
   const hub = new Hub(createRoom(code, deps));
   hub.game.s.solo = !!opts.solo;
   const bots = Math.max(0, Math.min(8, opts.bots ?? 0));
-  const personas = BOT_PERSONAS.slice().sort(() => Math.random() - 0.5).slice(0, bots);
+  const personas = BOT_PERSONAS.slice()
+    .sort(() => Math.random() - 0.5)
+    .slice(0, bots);
   for (const persona of personas) hub.game.join({ name: persona.name, avatar: persona.avatar, isBot: true, persona });
   rooms.set(code, hub);
   await hub.flush();
@@ -577,8 +849,6 @@ export async function getHub(code: string): Promise<Hub | null> {
   if (!CODE_RE.test(code)) return null;
   const live = rooms.get(code);
   if (live) {
-    // A room nobody is connected to may be stale here: another instance (e.g. the previous
-    // deploy handing over) may have saved a newer snapshot. Prefer the newest.
     if (live.conns.size === 0) {
       const stored = await loadRoom(code);
       if (stored && stored.version > live.game.s.version && rooms.get(code) === live) {
@@ -598,7 +868,7 @@ export async function getHub(code: string): Promise<Hub | null> {
     const state = await loadRoom(code);
     if (!state) return null;
     if (Date.now() - state.updatedAt > 24 * 3600_000) {
-      void deleteRoom(code);
+      void trackWork(deleteRoom(code));
       return null;
     }
     const existing = rooms.get(code);
@@ -614,15 +884,27 @@ export async function getHub(code: string): Promise<Hub | null> {
   return p;
 }
 
-export function newConn(ws: SocketLike): Conn {
-  return { ws, playerId: null, room: null, bucket: 30, bucketAt: Date.now(), closed: false };
+export function newConn(ws: SocketLike, ip = "anon"): Conn {
+  return {
+    id: makeId(8),
+    ip,
+    ws,
+    playerId: null,
+    room: null,
+    bucket: 45,
+    bucketAt: Date.now(),
+    lastCursorAt: 0,
+    lastTugAt: 0,
+    lastSnowAt: 0,
+    closed: false,
+  };
 }
 
 export async function onMessage(conn: Conn, raw: unknown) {
   const now = Date.now();
-  counters.messages.push(now);
-  // token bucket: 15 msg/s sustained, burst 30
-  conn.bucket = Math.min(30, conn.bucket + ((now - conn.bucketAt) / 1000) * 15);
+  recordMsg();
+  // Token bucket: 30 msg/s sustained (covers 15Hz cursor + 15Hz duel taps), burst 50
+  conn.bucket = Math.min(50, conn.bucket + ((now - conn.bucketAt) / 1000) * 30);
   conn.bucketAt = now;
   if (conn.bucket < 1) return;
   conn.bucket -= 1;
@@ -672,9 +954,19 @@ function safeSend(conn: Conn, msg: ServerMsg) {
 
 export function stats(sockets: number): ServerStats {
   const now = Date.now();
-  counters.messages = counters.messages.filter((t) => now - t < 60_000);
   let playersOnline = 0;
-  for (const h of rooms.values()) playersOnline += h.game.s.players.filter((p) => !p.isBot && p.connected).length;
+  let botsThinking = 0;
+  let activeDuels = 0;
+  for (const h of rooms.values()) {
+    playersOnline += h.game.s.players.filter((p) => !p.isBot && p.connected).length;
+    botsThinking += h.thinkingBots;
+    if (h.game.s.duel) activeDuels++;
+  }
+  const utilization = {
+    sockets: Number(Math.min(1, sockets / 180).toFixed(3)),
+    rooms: Number(Math.min(1, rooms.size / 400).toFixed(3)),
+    duels: Number(Math.min(1, activeDuels / 40).toFixed(3)),
+  };
   return {
     instance,
     uptimeMs: now - instance.bootedAt,
@@ -682,11 +974,14 @@ export function stats(sockets: number): ServerStats {
     playersOnline,
     sockets,
     botsThinking,
-    messagesPerMin: counters.messages.length,
+    activeDuels,
+    messagesPerMin: messagesPerMin(),
     giftsUnwrapped: counters.giftsUnwrapped,
     giftsYoinked: counters.giftsYoinked,
+    duelsBlocked: counters.duelsBlocked,
     restoredRooms: counters.restoredRooms,
     memoryMb: Math.round(process.memoryUsage().rss / 1e6),
+    utilization,
   };
 }
 
@@ -703,19 +998,17 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, hub] of rooms) {
     if (hub.conns.size === 0 && now - hub.lastActivity > 20 * 60_000) {
-      void hub.flush().finally(() => {
-        hub.dispose();
-        rooms.delete(code);
-      });
+      void trackWork(
+        hub.flush().finally(() => {
+          hub.dispose();
+          rooms.delete(code);
+        }),
+      );
     }
   }
 }, 60_000).unref();
 
 // ---------- deploy handoff ----------
-// After a new production deploy goes live, this (older) instance keeps its open WebSockets
-// until it is shut down. To avoid two instances running the same party, every few seconds we
-// ask the site which deploy is published. If it isn't ours, we save every room to Blobs and
-// close sockets with 1012: clients reconnect straight to the new deploy, which restores them.
 let siteUrl: string | null = null;
 let handingOff = false;
 export function setSiteUrl(url: string | undefined) {
@@ -732,7 +1025,10 @@ async function checkSuperseded() {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 4000);
-    const res = await fetch(`${siteUrl}/api/health`, { signal: ctrl.signal, headers: { "cache-control": "no-cache" } });
+    const res = await fetch(`${siteUrl}/api/health`, {
+      signal: ctrl.signal,
+      headers: { "cache-control": "no-cache" },
+    });
     clearTimeout(t);
     if (!res.ok) return;
     const live = (await res.json()) as { deployId?: string | null };
@@ -753,7 +1049,7 @@ async function checkSuperseded() {
     handoff.handedOff += rooms.size;
     rooms.clear();
   } catch {
-    /* network hiccup: try again next tick */
+    /* network hiccup */
   }
 }
 setInterval(() => void checkSuperseded(), 5000).unref();

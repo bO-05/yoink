@@ -1,4 +1,5 @@
-// Tiny synthesized sound kit (no audio files): rips, pops, slide-whistle yoinks, sleigh bells.
+// Rich synthesized Web Audio sound kit (zero audio files):
+// paper rips, sleigh bells, cartoon slide-whistle yoinks, tug-of-war tension, shield blocks, snowballs.
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let muted = (() => {
@@ -31,7 +32,8 @@ export function onMuteChange(fn: () => void) {
 function ac(): AudioContext | null {
   if (typeof window === "undefined") return null;
   if (!ctx) {
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AC =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
     master = ctx.createGain();
@@ -42,7 +44,6 @@ function ac(): AudioContext | null {
   return ctx;
 }
 
-/** Call from any user gesture so iOS unlocks audio. */
 export function unlockAudio() {
   ac();
 }
@@ -54,7 +55,14 @@ function noiseBuffer(c: AudioContext, seconds: number) {
   return buf;
 }
 
-function tone(freq: number, start: number, dur: number, type: OscillatorType = "sine", gain = 0.3, slideTo?: number) {
+function tone(
+  freq: number,
+  start: number,
+  dur: number,
+  type: OscillatorType = "sine",
+  gain = 0.3,
+  slideTo?: number,
+) {
   const c = ac();
   if (!c || !master || muted) return;
   const t = c.currentTime + start;
@@ -102,26 +110,50 @@ export const sfx = {
     tone(1175, 0.08, 0.18, "triangle", 0.16);
   },
   rip() {
-    for (let i = 0; i < 5; i++) noise(i * 0.045, 0.08, 1800 + Math.random() * 2400, 0.8, 0.35);
+    for (let i = 0; i < 6; i++) noise(i * 0.04, 0.085, 1600 + Math.random() * 2600, 0.9, 0.36);
   },
   reveal() {
-    // sparkly arpeggio
-    [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.05 + i * 0.06, 0.35, "sine", 0.14));
-    bells(0.2);
+    [1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.04 + i * 0.055, 0.36, "sine", 0.15));
+    bells(0.18);
+  },
+  duelStart() {
+    // boxing bell + tension low chord
+    tone(880, 0, 0.35, "triangle", 0.22);
+    tone(1760, 0, 0.25, "sine", 0.12);
+    tone(146, 0.05, 0.35, "sawtooth", 0.09, 220);
+  },
+  tug(intensity = 0.5) {
+    // rising elastic pluck
+    const f = 260 + intensity * 420 + Math.random() * 60;
+    tone(f, 0, 0.07, "triangle", 0.2, f * 1.3);
   },
   yoink() {
-    // slide whistle up + boing
-    tone(380, 0, 0.32, "sine", 0.25, 1500);
-    tone(200, 0.32, 0.25, "square", 0.06, 120);
-    noise(0, 0.25, 900, 0.5, 0.12, "highpass");
+    tone(360, 0, 0.32, "sine", 0.28, 1550);
+    tone(180, 0.28, 0.26, "triangle", 0.14, 95);
+    noise(0, 0.25, 900, 0.5, 0.14, "highpass");
+  },
+  block() {
+    // metallic shield clang + heroic chord
+    tone(523, 0, 0.18, "triangle", 0.26);
+    tone(784, 0.06, 0.24, "triangle", 0.24);
+    tone(1047, 0.12, 0.32, "sine", 0.2);
+    noise(0, 0.14, 3400, 2.5, 0.24, "bandpass");
   },
   frozen() {
-    [2637, 3136, 2349, 2794].forEach((f, i) => tone(f, i * 0.07, 0.5, "sine", 0.08));
-    noise(0, 0.6, 6000, 2, 0.08, "highpass");
+    [2637, 3136, 2349, 2794].forEach((f, i) => tone(f, i * 0.07, 0.5, "sine", 0.09));
+    noise(0, 0.6, 6000, 2, 0.09, "highpass");
+  },
+  snowball() {
+    tone(720, 0, 0.11, "sine", 0.14, 240);
+    noise(0.08, 0.12, 2200, 1.2, 0.24, "bandpass");
+  },
+  vote() {
+    tone(659, 0, 0.09, "triangle", 0.18);
+    tone(988, 0.07, 0.16, "triangle", 0.18);
   },
   yourTurn() {
-    tone(523, 0, 0.14, "triangle", 0.2);
-    tone(784, 0.12, 0.22, "triangle", 0.2);
+    tone(523, 0, 0.14, "triangle", 0.22);
+    tone(784, 0.12, 0.22, "triangle", 0.22);
   },
   tick() {
     tone(1400, 0, 0.03, "square", 0.04);
@@ -131,7 +163,7 @@ export const sfx = {
   },
   fanfare() {
     const notes = [523, 659, 784, 1047, 784, 1047];
-    notes.forEach((f, i) => tone(f, i * 0.11, 0.24, "triangle", 0.16));
+    notes.forEach((f, i) => tone(f, i * 0.11, 0.26, "triangle", 0.18));
     bells(0.5);
   },
   error() {

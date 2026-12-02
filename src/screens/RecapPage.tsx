@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { fetchRecap } from "../net/api.ts";
 import { RecapView } from "./Reveal.tsx";
-import { Icon, Logo, Snow } from "../ui/kit.tsx";
+import { downloadPoster } from "./Poster.ts";
+import { Icon, Logo, Snow, toast } from "../ui/kit.tsx";
 import { navigate } from "../App.tsx";
 import type { Recap } from "../shared/types.ts";
 
@@ -14,6 +15,7 @@ export default function RecapPage({ code }: { code: string }) {
   return (
     <>
       <Snow density={0.5} />
+      <div className="garland" aria-hidden />
       <main className="page room-page">
         <header className="topbar">
           <Logo small />
@@ -34,6 +36,12 @@ export default function RecapPage({ code }: { code: string }) {
         {recap && <RecapView recap={recap} />}
         {recap && (
           <div className="reveal-actions">
+            <button
+              className="btn btn-gold btn-lg"
+              onClick={() => downloadPoster(recap).then(() => toast("Party poster downloaded!"))}
+            >
+              <Icon slug="sparkles" size={22} /> Download poster (PNG)
+            </button>
             <button className="btn btn-primary btn-lg" onClick={() => navigate("/")}>
               Throw your own gift swap
             </button>

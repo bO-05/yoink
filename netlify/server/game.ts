@@ -1,21 +1,36 @@
-// YOINK! game engine. Server-authoritative White Elephant rules.
+// YOINK! game engine. Server-authoritative White Elephant rules + YOINK Showdown duels.
 // Pure logic: no sockets, no storage. Time, randomness and scheduling are injected
-// so the whole game can be simulated in tests.
+// so thousands of full games can be simulated in tests.
 
 import type {
   Award,
   BotPersona,
   FeedItem,
+  GiftRarity,
   Phase,
+  PublicDuel,
   PublicGift,
   PublicPlayer,
   PublicRoom,
   Recap,
+  SecretGiftDelivery,
   Settings,
   TurnInfo,
   WrapStyle,
 } from "../../src/shared/types.ts";
-import { clampSettings, DEFAULT_SETTINGS, LIMITS, sanitizeText, isValidWrap, PATTERNS } from "../../src/shared/rules.ts";
+import {
+  clampSettings,
+  defaultGiftMeta,
+  DEFAULT_SETTINGS,
+  isValidWrap,
+  LIMITS,
+  PATTERNS,
+  sanitizeText,
+} from "../../src/shared/rules.ts";
+import { TURN_GRACE_MS } from "../../src/shared/timing.ts";
+export { TURN_GRACE_MS };
+
+export const DUEL_MS = 4500;
 
 export interface PlayerState {
   id: string;
@@ -30,10 +45,10 @@ export interface PlayerState {
   order: number;
   giftId?: string;
   broughtGiftId?: string;
-  stats: { steals: number; stolenFrom: number; opened: number };
+  stats: { steals: number; stolenFrom: number; opened: number; blocks: number };
   joinedAt: number;
   spectator: boolean;
-  /** client-chosen join nonce, so a double-submitted join attaches to the same seat */
+  /** single-use client join nonce, cleared immediately on attach */
   nonce?: string;
 }
 
@@ -45,6 +60,12 @@ export interface GiftState {
   icon: string;
   hint: string;
   appraisal: string;
+  rarity: GiftRarity;
+  value: string;
+  /** Optional real gift link or secret IOU — stays server-side until reveal, only sent to final holder. */
+  secret?: string;
+  /** Gift-specific AI quips for bots to use when interacting with this gift. */
+  aiReactions?: string[];
   wrap: WrapStyle;
   opened: boolean;
   holderId?: string;
@@ -63,6 +84,7 @@ export interface RoomState {
   order: string[];
   orderIdx: number;
   turn: TurnInfo | null;
+  duel: PublicDuel | null;
   wrapDeadline: number | null;
   feed: FeedItem[];
   feedSeq: number;
@@ -72,15 +94,19 @@ export interface RoomState {
   updatedAt: number;
   version: number;
   round: number;
-  /** quick-play room: the human is seated second so they get more decisions */
+  /** voterKey -> giftId during reveal */
+  votes: Record<string, string>;
+  /** quick-play room: human seated early so they get more decisions */
   solo?: boolean;
 }
 
 export type GameEvent =
   | { kind: "open"; actor: string; giftId: string; own: boolean }
   | { kind: "steal"; actor: string; target: string; giftId: string; frozen: boolean }
+  | { kind: "block"; actor: string; target: string; giftId: string }
   | { kind: "swap"; actor: string; target: string; giftId: string; otherGiftId: string }
   | { kind: "keep"; actor: string }
+  | { kind: "duel"; duel: PublicDuel }
   | { kind: "turn"; turn: TurnInfo }
   | { kind: "phase"; phase: Phase }
   | { kind: "ended" };
@@ -100,8 +126,6 @@ export interface Deps {
 }
 
 const MAX_FEED = 80;
-import { TURN_GRACE_MS } from "../../src/shared/timing.ts";
-export { TURN_GRACE_MS };
 
 export function createRoom(code: string, deps: Deps): RoomState {
   const now = deps.now();
@@ -115,6 +139,7 @@ export function createRoom(code: string, deps: Deps): RoomState {
     order: [],
     orderIdx: 0,
     turn: null,
+    duel: null,
     wrapDeadline: null,
     feed: [],
     feedSeq: 0,
@@ -124,6 +149,7 @@ export function createRoom(code: string, deps: Deps): RoomState {
     updatedAt: now,
     version: 0,
     round: 1,
+    votes: {},
   };
 }
 
@@ -139,9 +165,17 @@ export function shuffle<T>(arr: T[], random: () => number): T[] {
 export class Game {
   s: RoomState;
   private deps: Deps;
+
   constructor(s: RoomState, deps: Deps) {
     this.s = s;
     this.deps = deps;
+    // Backwards-compatible defaults for any room restored from an older snapshot
+    if (!this.s.votes) this.s.votes = {};
+    if (this.s.duel === undefined) this.s.duel = null;
+    if (this.s.settings.duels === undefined) this.s.settings.duels = true;
+    for (const p of this.s.players) {
+      if (p.stats.blocks === undefined) p.stats.blocks = 0;
+    }
   }
 
   // ---------- helpers ----------
@@ -170,7 +204,14 @@ export class Game {
   }
 
   // ---------- lobby ----------
-  join(opts: { name: string; avatar: string; isBot?: boolean; persona?: BotPersona; spectator?: boolean; nonce?: string }): PlayerState {
+  join(opts: {
+    name: string;
+    avatar: string;
+    isBot?: boolean;
+    persona?: BotPersona;
+    spectator?: boolean;
+    nonce?: string;
+  }): PlayerState {
     const name = sanitizeText(opts.name, opts.isBot ? 32 : LIMITS.name) || "Guest";
     const spectator = !!opts.spectator || this.s.phase !== "lobby";
     if (!spectator && this.seated.length >= LIMITS.maxPlayers) {
@@ -190,7 +231,7 @@ export class Game {
       connected: !opts.isBot,
       wrapped: false,
       order: -1,
-      stats: { steals: 0, stolenFrom: 0, opened: 0 },
+      stats: { steals: 0, stolenFrom: 0, opened: 0, blocks: 0 },
       joinedAt: this.deps.now(),
       spectator,
       nonce: opts.nonce,
@@ -225,7 +266,6 @@ export class Game {
     const p = this.mustPlayer(playerId);
     if (p.id === this.s.hostId) throw new GameError("nope", "The host can't remove themselves.");
     if (this.s.phase !== "lobby" && !p.spectator) {
-      // Mid-game a removed human is converted to autopilot instead of vanishing with a gift.
       p.connected = false;
       p.isBot = true;
       this.feed({ kind: "system", text: `${p.name} is on autopilot now` });
@@ -236,7 +276,6 @@ export class Game {
     this.touch();
   }
 
-  /** Human left the lobby for good (closed tab while still in lobby is handled by presence only). */
   leaveLobby(playerId: string) {
     if (this.s.phase !== "lobby") return;
     const p = this.player(playerId);
@@ -271,15 +310,29 @@ export class Game {
   }
 
   // ---------- wrapping ----------
-  wrap(playerId: string, input: { title: string; icon: string; hint: string; wrap: WrapStyle; appraisal?: string }) {
+  wrap(
+    playerId: string,
+    input: {
+      title: string;
+      icon: string;
+      hint: string;
+      wrap: WrapStyle;
+      appraisal?: string;
+      rarity?: GiftRarity;
+      value?: string;
+      secret?: string;
+    },
+  ) {
     if (this.s.phase !== "wrapping") throw new GameError("phase", "It's not wrapping time.");
     const p = this.mustPlayer(playerId);
     if (p.spectator) throw new GameError("spectator", "Spectators don't bring gifts.");
     const title = sanitizeText(input.title, LIMITS.giftTitle);
     if (!title) throw new GameError("title", "Give your gift a name.");
     const hint = sanitizeText(input.hint, LIMITS.hint);
+    const secret = input.secret ? sanitizeText(input.secret, LIMITS.secret) : undefined;
     const wrap = isValidWrap(input.wrap) ? input.wrap : { pattern: PATTERNS[0], paper: 0, ribbon: 0 };
     const icon = /^[a-z0-9-]{1,48}$/.test(input.icon) ? input.icon : "wrapped-gift";
+    const meta = defaultGiftMeta(title);
     let g = this.gift(p.broughtGiftId);
     if (!g) {
       g = {
@@ -290,6 +343,9 @@ export class Game {
         icon,
         hint,
         appraisal: input.appraisal ?? "",
+        rarity: input.rarity ?? meta.rarity,
+        value: input.value ?? meta.value,
+        secret,
         wrap,
         opened: false,
         steals: 0,
@@ -299,7 +355,16 @@ export class Game {
       this.s.gifts.push(g);
       p.broughtGiftId = g.id;
     } else {
-      Object.assign(g, { title, icon, hint, wrap });
+      Object.assign(g, {
+        title,
+        icon,
+        hint,
+        wrap,
+        rarity: input.rarity ?? meta.rarity,
+        value: input.value ?? meta.value,
+        secret,
+        aiReactions: undefined,
+      });
       if (input.appraisal !== undefined) g.appraisal = input.appraisal;
     }
     p.wrapped = true;
@@ -307,11 +372,18 @@ export class Game {
     return g;
   }
 
-  setAppraisal(giftId: string, appraisal: string, icon?: string) {
+  setAppraisal(
+    giftId: string,
+    expectedTitle: string,
+    patch: { appraisal: string; rarity?: GiftRarity; value?: string; icon?: string; reactions?: string[] },
+  ) {
     const g = this.gift(giftId);
-    if (!g) return;
-    g.appraisal = sanitizeText(appraisal, 120);
-    if (icon && !g.opened) g.icon = icon;
+    if (!g || g.title !== expectedTitle) return;
+    g.appraisal = sanitizeText(patch.appraisal, 120);
+    if (patch.rarity) g.rarity = patch.rarity;
+    if (patch.value) g.value = sanitizeText(patch.value, 36);
+    if (patch.icon && !g.opened) g.icon = patch.icon;
+    if (patch.reactions?.length) g.aiReactions = patch.reactions;
     this.touch();
   }
 
@@ -319,11 +391,9 @@ export class Game {
     return this.seated.length > 0 && this.seated.every((p) => p.wrapped);
   }
 
-  /** Begin the swap. Unwrapped stragglers must have been auto-wrapped by the caller. */
   beginPlay() {
     if (this.s.phase !== "wrapping") throw new GameError("phase", "Not in wrapping phase.");
     const seated = this.seated.filter((p) => p.wrapped);
-    // Anyone who didn't wrap becomes a spectator (callers normally auto-wrap first).
     for (const p of this.seated) if (!p.wrapped) p.spectator = true;
     let order = shuffle(seated, this.deps.random).map((p) => p.id);
     if (this.s.solo) {
@@ -337,7 +407,7 @@ export class Game {
       const p = this.player(id)!;
       p.order = i;
       p.giftId = undefined;
-      p.stats = { steals: 0, stolenFrom: 0, opened: 0 };
+      p.stats = { steals: 0, stolenFrom: 0, opened: 0, blocks: 0 };
     });
     const slots = shuffle(
       this.s.gifts.map((_, i) => i),
@@ -355,6 +425,7 @@ export class Game {
     this.s.order = order;
     this.s.orderIdx = 0;
     this.s.phase = "playing";
+    this.s.duel = null;
     this.s.wrapDeadline = null;
     this.s.startedAt = this.deps.now();
     this.feed({ kind: "system", text: `Let the yoinking begin! ${this.name(order[0])} goes first.` });
@@ -362,25 +433,32 @@ export class Game {
   }
 
   // ---------- turns ----------
-  private setTurn(t: { playerId: string; kind: TurnInfo["kind"]; noStealBack?: string }) {
+  private setTurn(t: { playerId: string; kind: TurnInfo["kind"]; noStealBack?: string; blockedGifts?: string[] }) {
     const n = (this.s.turn?.n ?? 0) + 1;
     const p = this.player(t.playerId);
     const secs = this.s.settings.turnSeconds;
-    // TURN_GRACE_MS covers the unwrap / yoink animation everyone is watching.
     let deadline: number | null = secs > 0 ? this.deps.now() + TURN_GRACE_MS + secs * 1000 : null;
-    // An absent human gets a short fuse so the party never stalls.
     if (p && !p.isBot && !p.connected) deadline = this.deps.now() + TURN_GRACE_MS + 9000;
-    this.s.turn = { playerId: t.playerId, kind: t.kind, noStealBack: t.noStealBack, deadline, n };
+    this.s.turn = {
+      playerId: t.playerId,
+      kind: t.kind,
+      noStealBack: t.noStealBack,
+      blockedGifts: t.blockedGifts?.length ? t.blockedGifts : undefined,
+      deadline,
+      n,
+    };
     this.touch();
   }
 
   canSteal(playerId: string, g: GiftState): string | null {
     const t = this.s.turn;
     if (!t || t.playerId !== playerId) return "Not your turn.";
+    if (this.s.duel) return "A showdown is already happening!";
     if (!g.opened) return "That gift is still wrapped.";
     if (g.frozen) return `That gift is frozen after ${this.s.settings.maxSteals} yoinks.`;
     if (g.holderId === playerId) return "You already have that one.";
     if (t.noStealBack === g.id) return "No instant take-backs!";
+    if (t.blockedGifts?.includes(g.id)) return "They already blocked you on that gift this turn!";
     return null;
   }
 
@@ -393,6 +471,7 @@ export class Game {
 
   open(playerId: string, giftId: string): GameEvent[] {
     this.mustTurn(playerId);
+    if (this.s.duel) throw new GameError("duel", "Finish the showdown first!");
     const t = this.s.turn!;
     if (t.kind === "final") throw new GameError("final", "Last chance round: swap or keep.");
     const g = this.gift(giftId);
@@ -412,6 +491,76 @@ export class Game {
     const events: GameEvent[] = [{ kind: "open", actor: p.id, giftId: g.id, own }];
     events.push(...this.advance());
     return events;
+  }
+
+  /** Initiate a live Tug-of-War showdown if enabled (mid-game), or execute instant steal. */
+  attemptSteal(playerId: string, giftId: string): GameEvent[] {
+    this.mustTurn(playerId);
+    const t = this.s.turn!;
+    const g = this.gift(giftId);
+    if (!g) throw new GameError("gift", "No such gift.");
+    const why = this.canSteal(playerId, g);
+    if (why) throw new GameError("steal", why);
+    if (!this.s.settings.duels || t.kind === "final") {
+      return this.steal(playerId, giftId);
+    }
+    const now = this.deps.now();
+    const defender = this.player(g.holderId)!;
+    const thief = this.player(playerId)!;
+    // Bot-vs-bot duels stay snappy (2.8s); duels with a human run the full 4.5s!
+    const bothBots = thief.isBot && defender.isBot;
+    const dur = bothBots ? 2600 : DUEL_MS;
+    const duel: PublicDuel = {
+      id: this.deps.id(8),
+      giftId: g.id,
+      thiefId: thief.id,
+      defenderId: defender.id,
+      pos: -0.06,
+      thiefTaps: 0,
+      defenderTaps: 0,
+      crowdThief: 0,
+      crowdDefender: 0,
+      startedAt: now,
+      endsAt: now + dur,
+    };
+    this.s.duel = duel;
+    // Pause turn deadline while the showdown plays out
+    if (t.deadline) t.deadline = now + dur + this.s.settings.turnSeconds * 1000;
+    this.touch();
+    return [{ kind: "duel", duel }];
+  }
+
+  /** Complete an active YOINK Showdown duel. */
+  resolveDuel(winner: "thief" | "defender"): GameEvent[] {
+    const duel = this.s.duel;
+    if (!duel) return [];
+    this.s.duel = null;
+    if (winner === "thief") {
+      return this.steal(duel.thiefId, duel.giftId);
+    }
+    const defender = this.player(duel.defenderId)!;
+    const thief = this.player(duel.thiefId)!;
+    const g = this.gift(duel.giftId)!;
+    defender.stats.blocks++;
+    this.feed({
+      kind: "block",
+      text: `${defender.name} blocked ${thief.name}'s yoink on ${g.title}!`,
+      actor: defender.id,
+      target: thief.id,
+      giftId: g.id,
+    });
+    const prev = this.s.turn!;
+    const blocked = [...(prev.blockedGifts ?? []), g.id];
+    this.setTurn({
+      playerId: thief.id,
+      kind: prev.kind,
+      noStealBack: prev.noStealBack,
+      blockedGifts: blocked,
+    });
+    return [
+      { kind: "block", actor: defender.id, target: thief.id, giftId: g.id },
+      { kind: "turn", turn: this.s.turn! },
+    ];
   }
 
   steal(playerId: string, giftId: string): GameEvent[] {
@@ -461,7 +610,13 @@ export class Game {
       target: victim.id,
       giftId: g.id,
     });
-    if (frozen) this.feed({ kind: "frozen", text: `${g.title} is frozen. ${p.name} keeps it for good.`, actor: p.id, giftId: g.id });
+    if (frozen)
+      this.feed({
+        kind: "frozen",
+        text: `${g.title} is frozen. ${p.name} keeps it for good.`,
+        actor: p.id,
+        giftId: g.id,
+      });
     this.setTurn({ playerId: victim.id, kind: "stolen", noStealBack: g.id });
     return [
       { kind: "steal", actor: p.id, target: victim.id, giftId: g.id, frozen },
@@ -476,8 +631,10 @@ export class Game {
     return [{ kind: "keep", actor: playerId }, ...this.end()];
   }
 
-  /** Called when the turn deadline passes. Plays a sensible move for the player. */
   timeout(): GameEvent[] {
+    if (this.s.duel) {
+      return this.resolveDuel(this.s.duel.pos <= 0 ? "thief" : "defender");
+    }
     const t = this.s.turn;
     if (!t || this.s.phase !== "playing") return [];
     const p = this.player(t.playerId);
@@ -496,7 +653,6 @@ export class Game {
       this.setTurn({ playerId: this.s.order[this.s.orderIdx], kind: "normal" });
       return [{ kind: "turn", turn: this.s.turn! }];
     }
-    // Everyone has a gift. Player #1 gets the last-chance swap, if anything is swappable.
     const first = this.s.order[0];
     const swappable = this.s.gifts.some((g) => g.opened && !g.frozen && g.holderId !== first);
     const firstGift = this.gift(this.player(first)?.giftId);
@@ -510,11 +666,54 @@ export class Game {
 
   private end(): GameEvent[] {
     this.s.turn = null;
+    this.s.duel = null;
     this.s.phase = "reveal";
+    this.s.votes = {};
     this.s.recap = this.buildRecap("");
     this.feed({ kind: "system", text: "That's a wrap! Time for the big reveal." });
     this.touch();
     return [{ kind: "ended" }, { kind: "phase", phase: "reveal" }];
+  }
+
+  vote(voterKey: string, giftId: string) {
+    if (this.s.phase !== "reveal") return;
+    if (!this.gift(giftId)) return;
+    this.s.votes[voterKey] = giftId;
+    if (this.s.recap) {
+      const counts = this.voteCounts();
+      for (const g of this.s.recap.gifts) g.votes = counts.get(g.id) ?? 0;
+    }
+    this.touch();
+  }
+
+  voteCounts(): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const gid of Object.values(this.s.votes)) m.set(gid, (m.get(gid) ?? 0) + 1);
+    return m;
+  }
+
+  crowdFavoriteId(): string | null {
+    let best: string | null = null;
+    let max = 0;
+    for (const [gid, c] of this.voteCounts()) {
+      if (c > max) {
+        max = c;
+        best = gid;
+      }
+    }
+    return best;
+  }
+
+  secretFor(playerId: string | null | undefined): SecretGiftDelivery | null {
+    if (this.s.phase !== "reveal" || !playerId) return null;
+    const g = this.s.gifts.find((x) => x.holderId === playerId && x.secret);
+    if (!g || !g.secret) return null;
+    return {
+      giftId: g.id,
+      giftTitle: g.title,
+      fromName: this.name(g.broughtBy),
+      note: g.secret,
+    };
   }
 
   playAgain(byId: string) {
@@ -525,18 +724,19 @@ export class Game {
     this.s.order = [];
     this.s.orderIdx = 0;
     this.s.turn = null;
+    this.s.duel = null;
     this.s.recap = null;
     this.s.startedAt = null;
+    this.s.votes = {};
     this.s.round++;
     for (const p of this.s.players) {
       p.wrapped = false;
       p.giftId = undefined;
       p.broughtGiftId = undefined;
       p.order = -1;
-      p.stats = { steals: 0, stolenFrom: 0, opened: 0 };
+      p.stats = { steals: 0, stolenFrom: 0, opened: 0, blocks: 0 };
       if (p.spectator && this.seated.length < LIMITS.maxPlayers) p.spectator = false;
     }
-    // humans who left are gone
     this.s.players = this.s.players.filter((p) => p.isBot || p.connected || p.id === this.s.hostId);
     this.feed({ kind: "system", text: `Round ${this.s.round}! Same party, new gifts.` });
     this.touch();
@@ -562,6 +762,7 @@ export class Game {
         title: "Hottest Gift",
         icon: mostStolen.icon,
         giftId: mostStolen.id,
+        tone: "gold",
         blurb: `${mostStolen.title} changed hands ${times(mostStolen.steals)} and ended up with ${this.name(mostStolen.holderId)}.`,
       });
     const thief = by(players, (p) => p.stats.steals);
@@ -571,7 +772,21 @@ export class Game {
         title: "Master Yoinker",
         icon: "ninja",
         playerId: thief.id,
-        blurb: `${thief.name} stole ${times(thief.stats.steals)}. No regrets.`,
+        tone: "crimson",
+        blurb: `${thief.name} pulled off ${times(thief.stats.steals)} yoinks. Zero remorse.`,
+      });
+    const blocker = by(
+      players.filter((p) => !awarded.has(p.id)),
+      (p) => p.stats.blocks,
+    );
+    if (blocker && blocker.stats.blocks >= 1)
+      give({
+        id: "wall",
+        title: "Iron Grip",
+        icon: "shield",
+        playerId: blocker.id,
+        tone: "gold",
+        blurb: `${blocker.name} won ${times(blocker.stats.blocks)} tug-of-war showdown${blocker.stats.blocks > 1 ? "s" : ""}. Hands off.`,
       });
     const victim = by(
       players.filter((p) => !awarded.has(p.id)),
@@ -583,7 +798,18 @@ export class Game {
         title: "Robbed Blind",
         icon: "see-no-evil-monkey",
         playerId: victim.id,
+        tone: "crimson",
         blurb: `${victim.name} got robbed ${times(victim.stats.stolenFrom)}. Thoughts and prayers.`,
+      });
+    const frozenHolder = players.find((p) => !awarded.has(p.id) && this.gift(p.giftId)?.frozen);
+    if (frozenHolder)
+      give({
+        id: "ice",
+        title: "Ice Cold",
+        icon: "ice",
+        playerId: frozenHolder.id,
+        tone: "ice",
+        blurb: `${frozenHolder.name} froze ${this.gift(frozenHolder.giftId)!.title} and kept it for good.`,
       });
     const saints = players.filter((p) => p.stats.steals === 0 && !awarded.has(p.id));
     const saint = saints.find((p) => !p.isBot) ?? saints[0];
@@ -593,16 +819,8 @@ export class Game {
         title: "Pure of Heart",
         icon: "sparkles",
         playerId: saint.id,
+        tone: "plum",
         blurb: `${saint.name} never stole a thing. Santa noticed.`,
-      });
-    const frozenHolder = players.find((p) => !awarded.has(p.id) && this.gift(p.giftId)?.frozen);
-    if (frozenHolder)
-      give({
-        id: "ice",
-        title: "Ice Cold",
-        icon: "ice",
-        playerId: frozenHolder.id,
-        blurb: `${frozenHolder.name} froze ${this.gift(frozenHolder.giftId)!.title} and kept it for good.`,
       });
     const boomerang = gifts.find((g) => g.holderId === g.broughtBy && !awarded.has(g.broughtBy));
     if (boomerang)
@@ -612,17 +830,20 @@ export class Game {
         icon: "wrapped-gift",
         giftId: boomerang.id,
         playerId: boomerang.broughtBy,
+        tone: "plum",
         blurb: `${this.name(boomerang.broughtBy)} went home with the gift they brought. Iconic.`,
       });
     const totalSteals = players.reduce((a, p) => a + p.stats.steals, 0);
+    const totalBlocks = players.reduce((a, p) => a + p.stats.blocks, 0);
     return {
       code: this.s.code,
       endedAt: this.deps.now(),
       story,
-      awards,
+      awards: awards.slice(0, 4),
       players: this.publicPlayers(),
       gifts: this.s.gifts.map((g) => this.publicGift(g, true)),
       totalSteals,
+      totalBlocks,
       durationMs: this.deps.now() - (this.s.startedAt ?? this.deps.now()),
       aiPowered: false,
     };
@@ -638,11 +859,14 @@ export class Game {
       opened: g.opened,
       steals: g.steals,
       frozen: g.frozen,
+      hasSecret: !!g.secret,
     };
     if (g.opened) {
       pub.title = g.title;
       pub.icon = g.icon;
       pub.appraisal = g.appraisal;
+      pub.rarity = g.rarity;
+      pub.value = g.value;
       pub.holderId = g.holderId;
       pub.trail = g.trail;
     }
@@ -651,6 +875,9 @@ export class Game {
       pub.title = g.title;
       pub.icon = g.icon;
       pub.appraisal = g.appraisal;
+      pub.rarity = g.rarity;
+      pub.value = g.value;
+      pub.votes = this.voteCounts().get(g.id) ?? 0;
     }
     return pub;
   }
@@ -674,7 +901,7 @@ export class Game {
       .sort((a, b) => (a.order === b.order ? 0 : a.order - b.order));
   }
 
-  view(serverNow: number): PublicRoom {
+  view(serverNow: number, crowdCount = 0): PublicRoom {
     const s = this.s;
     return {
       code: s.code,
@@ -684,10 +911,13 @@ export class Game {
       players: this.publicPlayers(),
       gifts: s.phase === "wrapping" ? [] : s.gifts.map((g) => this.publicGift(g)),
       turn: s.turn,
+      duel: s.duel,
       wrapDeadline: s.wrapDeadline,
       feed: s.feed.slice(-40),
       recap: s.recap,
       startedAt: s.startedAt,
+      crowdCount,
+      crowdFavoriteId: s.phase === "reveal" ? this.crowdFavoriteId() : null,
       version: s.version,
       serverNow,
     };

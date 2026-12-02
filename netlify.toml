@@ -10,9 +10,14 @@
   targetPort = 5173
   port = 8888
 
-# Single-page routes (the server only handles /api/*)
+# Single-page routes (Netlify Server only handles /api/*)
 [[redirects]]
   from = "/p/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stage/*"
   to = "/index.html"
   status = 200
 
@@ -43,3 +48,4 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
     X-Frame-Options = "SAMEORIGIN"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss: ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"

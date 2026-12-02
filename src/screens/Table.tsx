@@ -14,26 +14,22 @@ export function Table() {
   const now = useNow(client);
   const turn = room.turn;
   const current = player(turn?.playerId);
-  const myTurn = !!me && turn?.playerId === me.id;
+  const myTurn = !!me && turn?.playerId === me.id && !state.duel;
   const [selected, setSelected] = useState<string | null>(null);
   const [eyes, setEyes] = useState<Record<string, string | null>>({});
   const [shaking, setShaking] = useState<Record<string, number>>({});
   const [hintBubble, setHintBubble] = useState<{ giftId: string; text: string } | null>(null);
 
-  // reset selection each turn; on your turn bring the banner + pile into view
   useEffect(() => setSelected(null), [turn?.n]);
   useEffect(() => {
     if (myTurn && window.scrollY > 160) window.scrollTo({ top: 0, behavior: "smooth" });
   }, [myTurn, turn?.n]);
 
-  // live "eyeing" and shakes from other players
   useEffect(
     () =>
       client.onFx((m) => {
         if (m.t === "eye") setEyes((e) => ({ ...e, [m.playerId]: m.giftId }));
-        if (m.t === "shake") {
-          setShaking((s) => ({ ...s, [m.giftId]: Date.now() }));
-        }
+        if (m.t === "shake") setShaking((s) => ({ ...s, [m.giftId]: Date.now() }));
         if (m.t === "fx") setEyes({});
       }),
     [client],
@@ -44,7 +40,6 @@ export function Table() {
   }, [selected, myTurn, client]);
 
   const pile = room.gifts.filter((g) => !g.opened);
-  const opened = room.gifts.filter((g) => g.opened);
   const gift = (id?: string | null): PublicGift | undefined => room.gifts.find((g) => g.id === id);
   const sel = gift(selected);
 
@@ -54,6 +49,7 @@ export function Table() {
     if (g.frozen) return "Frozen";
     if (g.holderId === me.id) return "Yours";
     if (turn?.noStealBack === g.id) return "No take-backs";
+    if (turn?.blockedGifts?.includes(g.id)) return "Blocked this turn";
     return null;
   };
 
@@ -69,7 +65,6 @@ export function Table() {
       setSelected(g.id === selected ? null : g.id);
       return;
     }
-    // not my turn: shake it!
     sfx.shake();
     vibrate(20);
     setShaking((s) => ({ ...s, [g.id]: Date.now() }));
@@ -116,8 +111,9 @@ export function Table() {
           victimName={victimName}
           eyeing={current ? gift(eyes[current.id] ?? null) : undefined}
           eyeingHolder={current ? player(gift(eyes[current.id] ?? null)?.holderId) : undefined}
-          timer={<TimerRing deadline={turn?.deadline ?? null} total={total} now={now} size={60} />}
+          timer={<TimerRing deadline={turn?.deadline ?? null} total={total} now={now} size={56} />}
           remaining={pile.length}
+          duels={room.settings.duels}
         />
 
         <section className="pile card" aria-label="Wrapped gifts">
@@ -125,8 +121,8 @@ export function Table() {
             <h2>
               Under the tree <span className="dim">· {pile.length} wrapped</span>
             </h2>
-            {!myTurn && pile.length > 0 && <span className="dim small">Tap a gift to shake it</span>}
-            {myTurn && turn?.kind !== "final" && <span className="hint-glow small">Pick one to unwrap</span>}
+            {!myTurn && pile.length > 0 && <span className="dim small">Tap any box to shake it</span>}
+            {myTurn && turn?.kind !== "final" && <span className="hint-glow small">Pick a box or yoink a gift below</span>}
           </div>
           <div className="pile-grid">
             <AnimatePresence>
@@ -147,20 +143,25 @@ export function Table() {
                     aria-label={`Wrapped gift ${g.slot + 1}${g.id === myGiftId ? " (the one you brought)" : ""}${g.hint ? `. Hint: ${g.hint}` : ""}`}
                     aria-pressed={isSel}
                   >
-                    <div key={shaking[g.id] ?? 0} className={shaking[g.id] ? "shaking" : ""} style={{ animationDelay: "0s" }}>
-                      <GiftBox wrap={g.wrap} size={tv ? 120 : 92} />
+                    <div key={shaking[g.id] ?? 0} className={shaking[g.id] ? "shaking" : ""}>
+                      <GiftBox wrap={g.wrap} size={tv ? 116 : 86} />
                     </div>
                     {g.id === myGiftId && <span className="mine-tag">yours</span>}
                     {eyers.length > 0 && (
                       <span className="eyers">
                         {eyers.slice(0, 3).map((p) => (
-                          <Avatar key={p.id} player={p} size={26} />
+                          <Avatar key={p.id} player={p} size={24} />
                         ))}
                       </span>
                     )}
                     <AnimatePresence>
                       {hintBubble?.giftId === g.id && (
-                        <motion.span className="hint-bubble" initial={{ opacity: 0, y: 6, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0 }}>
+                        <motion.span
+                          className="hint-bubble"
+                          initial={{ opacity: 0, y: 6, scale: 0.9 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0 }}
+                        >
                           {hintBubble.text}
                         </motion.span>
                       )}
@@ -169,7 +170,7 @@ export function Table() {
                 );
               })}
             </AnimatePresence>
-            {pile.length === 0 && <p className="dim">The pile is empty. Only yoinks left!</p>}
+            {pile.length === 0 && <p className="dim">The pile is empty. Last chance to swap!</p>}
           </div>
         </section>
 
@@ -180,13 +181,26 @@ export function Table() {
             const reason = g ? stealReason(g) : "none";
             const can = !!g && reason === null;
             const isSel = !!g && selected === g.id;
-            const eyers = g ? eyedBy[g.id] ?? [] : [];
+            const eyers = g ? (eyedBy[g.id] ?? []) : [];
+            const inDanger = !!g && p.id === me?.id && eyers.some((e) => e.id !== me.id) && !g.frozen;
+            const heatClass = !g
+              ? ""
+              : g.frozen
+                ? "frozen"
+                : g.steals >= room.settings.maxSteals - 1
+                  ? "heat-hot"
+                  : g.steals >= 1
+                    ? "heat-1"
+                    : "";
             return (
               <motion.div
                 key={p.id}
                 layout
-                className={`seat card ${isTurn ? "turn" : ""} ${can ? "stealable" : ""} ${isSel ? "selected" : ""} ${p.id === me?.id ? "me" : ""} ${g?.frozen ? "frozen" : ""}`}
-                style={{ ["--pc" as string]: playerColor(p), ["--ec" as string]: eyers[0] ? playerColor(eyers[0]) : "transparent" }}
+                className={`seat card ${isTurn ? "turn" : ""} ${can ? "stealable" : ""} ${isSel ? "selected" : ""} ${p.id === me?.id ? "me" : ""} ${heatClass} ${inDanger ? "in-danger" : ""}`}
+                style={{
+                  ["--pc" as string]: playerColor(p),
+                  ["--ec" as string]: eyers[0] ? playerColor(eyers[0]) : "transparent",
+                }}
               >
                 <div className="seat-head">
                   <Avatar player={p} size={34} />
@@ -197,26 +211,54 @@ export function Table() {
                   <span className="seat-order mono dim">#{p.order + 1}</span>
                 </div>
                 {g ? (
-                  <button className="seat-gift" disabled={!can} onClick={() => tapOpened(g)} aria-label={`${g.title}${can ? ", tap to yoink" : ""}`}>
-                    <motion.div key={g.id} initial={{ scale: 0.3, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 300, damping: 14 }}>
-                      <Icon slug={g.icon} size={tv ? 72 : 56} alt="" />
-                    </motion.div>
-                    <div className="seat-gift-text">
-                      <strong>{g.title}</strong>
+                  <button
+                    className="seat-gift"
+                    disabled={!can}
+                    onClick={() => tapOpened(g)}
+                    aria-label={`${g.title}${can ? ", tap to yoink" : ""}`}
+                  >
+                    <div className="seat-gift-main">
+                      <motion.div
+                        key={g.id}
+                        className="seat-gift-ico"
+                        initial={{ scale: 0.3, rotate: -20 }}
+                        animate={{ scale: 1, rotate: 0 }}
+                        transition={{ type: "spring", stiffness: 300, damping: 14 }}
+                      >
+                        <Icon slug={g.icon} size={tv ? 68 : 54} alt="" />
+                      </motion.div>
+                      <div className="seat-gift-text">
+                        <div className="seat-gift-badges">
+                          {g.rarity && <span className={`rarity-pill r-${g.rarity.toLowerCase()}`}>{g.rarity}</span>}
+                          {g.hasSecret && (
+                            <span className="secret-dot" title="Contains a sealed real gift link or IOU">
+                              💌
+                            </span>
+                          )}
+                        </div>
+                        <strong>{g.title}</strong>
+                      </div>
+                    </div>
+                    <div className="seat-gift-foot">
                       <span className="pips" aria-label={`Yoinked ${g.steals} of ${room.settings.maxSteals}`}>
                         {Array.from({ length: room.settings.maxSteals }).map((_, i) => (
                           <i key={i} className={i < g.steals ? "on" : ""} />
                         ))}
                         {g.frozen && (
                           <span className="frozen-tag">
-                            <Icon slug="ice" size={16} /> frozen
+                            <Icon slug="ice" size={15} /> frozen
                           </span>
                         )}
+                        {!g.frozen && g.steals >= room.settings.maxSteals - 1 && (
+                          <span className="hot-tag">🔥 1 to freeze</span>
+                        )}
                         {!g.frozen && reason === "No take-backs" && <span className="dim small">no take-backs</span>}
+                        {!g.frozen && reason === "Blocked this turn" && <span className="dim small">🛡️ blocked</span>}
                       </span>
+                      {can && <span className="yoink-pill">{room.settings.duels && turn?.kind !== "final" ? "⚡ Yoink" : "Yoink"}</span>}
                     </div>
-                    {can && <span className="yoink-chip">Yoink</span>}
-                    {eyers.length > 0 && !isSel && (
+                    {inDanger && <span className="danger-banner">👀 Eyeing your gift!</span>}
+                    {eyers.length > 0 && !isSel && !inDanger && (
                       <span className="eyeing-badge">
                         <Icon slug="eyes" size={18} />
                       </span>
@@ -224,7 +266,13 @@ export function Table() {
                   </button>
                 ) : (
                   <div className="seat-empty dim">
-                    {isTurn ? (turn?.kind === "stolen" ? "Robbed! Picking again…" : "Deciding…") : p.order > (room.players.find((x) => x.id === turn?.playerId)?.order ?? 0) ? "Waiting for a turn" : "Empty-handed"}
+                    {isTurn
+                      ? turn?.kind === "stolen"
+                        ? "Robbed! Picking again…"
+                        : "Deciding…"
+                      : p.order > (room.players.find((x) => x.id === turn?.playerId)?.order ?? 0)
+                        ? "Waiting for a turn"
+                        : "Empty-handed"}
                   </div>
                 )}
               </motion.div>
@@ -237,7 +285,16 @@ export function Table() {
         <Feed />
       </aside>
 
-      <ActionBar myTurn={myTurn} sel={sel} holder={player(sel?.holderId)} final={turn?.kind === "final"} onAct={act} onKeep={() => client.send({ t: "keep" })} onCancel={() => setSelected(null)} />
+      <ActionBar
+        myTurn={myTurn}
+        sel={sel}
+        holder={player(sel?.holderId)}
+        final={turn?.kind === "final"}
+        duels={room.settings.duels}
+        onAct={act}
+        onKeep={() => client.send({ t: "keep" })}
+        onCancel={() => setSelected(null)}
+      />
     </div>
   );
 }
@@ -251,6 +308,7 @@ function TurnBanner({
   eyeingHolder,
   timer,
   remaining,
+  duels,
 }: {
   current?: PublicPlayer;
   myTurn: boolean;
@@ -260,31 +318,44 @@ function TurnBanner({
   eyeingHolder?: PublicPlayer;
   timer: React.ReactNode;
   remaining: number;
+  duels: boolean;
 }) {
   if (!current) return null;
   let title: string;
   let sub: string;
   if (myTurn) {
-    title = kind === "final" ? "Last chance, it's you!" : kind === "stolen" ? "You got yoinked! Go again." : "Your turn!";
+    title = kind === "final" ? "Last chance, it's you!" : kind === "stolen" ? "You got yoinked! Strike back." : "Your turn!";
     sub =
       kind === "final"
         ? "Swap your gift with anyone's (except frozen ones), or keep what you've got."
         : remaining > 0
-          ? "Unwrap a gift from under the tree, or tap someone's gift to yoink it."
+          ? `Unwrap a box from under the tree, or tap a gift to ${duels ? "launch a YOINK Showdown!" : "yoink it."}`
           : "Yoink something!";
   } else {
     title = kind === "final" ? `Last chance for ${current.name}` : kind === "stolen" ? `${victimName} got robbed!` : `${current.name}'s turn`;
-    sub = kind === "final" ? "They can swap with anyone, or keep their gift." : kind === "stolen" ? `${current.name} gets to unwrap or yoink right back.` : "Unwrap or yoink… who's in danger?";
+    sub =
+      kind === "final"
+        ? "They can swap with anyone, or keep their gift."
+        : kind === "stolen"
+          ? `${current.name} gets to unwrap or challenge someone right back.`
+          : "Guard your gift — if they yoink yours, get ready to mash!";
   }
   return (
-    <motion.section key={`${current.id}-${kind}`} className={`turn-banner card ${myTurn ? "mine" : ""}`} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} aria-live="polite">
-      <Avatar player={current} size={56} />
+    <motion.section
+      key={`${current.id}-${kind}`}
+      className={`turn-banner card ${myTurn ? "mine" : ""}`}
+      initial={{ y: -10, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      aria-live="polite"
+    >
+      <Avatar player={current} size={52} />
       <div className="grow" style={{ minWidth: 0 }}>
         <h1 className="turn-title display">{title}</h1>
         <p className="muted turn-sub">
           {eyeing ? (
             <>
-              <Icon slug="eyes" size={18} style={{ display: "inline", verticalAlign: "-3px" }} /> {myTurn ? "You're" : `${current.name} is`} eyeing{" "}
+              <Icon slug="eyes" size={18} style={{ display: "inline", verticalAlign: "-3px" }} />{" "}
+              {myTurn ? "You're" : `${current.name} is`} eyeing{" "}
               <strong>{eyeing.opened ? `${eyeingHolder?.name ?? "someone"}'s ${eyeing.title}` : `wrapped gift #${eyeing.slot + 1}`}</strong>
             </>
           ) : (
@@ -302,6 +373,7 @@ function ActionBar({
   sel,
   holder,
   final,
+  duels,
   onAct,
   onKeep,
   onCancel,
@@ -310,6 +382,7 @@ function ActionBar({
   sel?: PublicGift;
   holder?: PublicPlayer;
   final: boolean;
+  duels: boolean;
   onAct: () => void;
   onKeep: () => void;
   onCancel: () => void;
@@ -318,15 +391,33 @@ function ActionBar({
   return (
     <AnimatePresence>
       {show && (
-        <motion.div className="action-bar" initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 140 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
+        <motion.div
+          className="action-bar"
+          initial={{ y: 120 }}
+          animate={{ y: 0 }}
+          exit={{ y: 140 }}
+          transition={{ type: "spring", stiffness: 380, damping: 30 }}
+        >
           <div className="action-inner card">
             {sel ? (
               <>
                 <div className="action-what">
                   {sel.opened ? <Icon slug={sel.icon} size={44} /> : <GiftBox wrap={sel.wrap} size={48} />}
                   <div style={{ minWidth: 0 }}>
-                    <strong className="ellipsis">{sel.opened ? (final ? `Swap for ${sel.title}?` : `Yoink ${sel.title}?`) : "Unwrap this one?"}</strong>
-                    <span className="dim small ellipsis">{sel.opened ? `from ${holder?.name}` : sel.hint ? `"${sel.hint}"` : "Mystery awaits"}</span>
+                    <strong className="ellipsis">
+                      {sel.opened
+                        ? final
+                          ? `Swap for ${sel.title}?`
+                          : `${duels ? "Challenge" : "Yoink"} ${sel.title}?`
+                        : "Unwrap this one?"}
+                    </strong>
+                    <span className="dim small ellipsis">
+                      {sel.opened
+                        ? `from ${holder?.name}${duels && !final ? " · 4.5s live tug-of-war" : ""}`
+                        : sel.hint
+                          ? `"${sel.hint}"`
+                          : "Mystery awaits"}
+                    </span>
                   </div>
                 </div>
                 <div className="row">
@@ -335,7 +426,7 @@ function ActionBar({
                   </button>
                   {sel.opened ? (
                     <button className="btn btn-yoink btn-lg" onClick={onAct} autoFocus>
-                      {final ? "Swap!" : "YOINK!"}
+                      {final ? "Swap!" : duels ? "⚡ YOINK DUEL!" : "YOINK!"}
                     </button>
                   ) : (
                     <button className="btn btn-primary btn-lg" onClick={onAct} autoFocus>

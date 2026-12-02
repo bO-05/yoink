@@ -2,6 +2,9 @@ import { GIFT_ICONS } from "./content.ts";
 
 const STOP = new Set(["a", "an", "the", "of", "and", "with", "for", "my", "your", "set", "very", "mini", "giant", "big", "tiny", "little", "pack", "box"]);
 
+/** Always-delightful starter icons so the inline bar never looks empty. */
+export const FEATURED_ICONS = ["wrapped-gift", "hot-beverage", "teddy-bear", "socks", "cookie", "candle", "sparkles"];
+
 function words(s: string): string[] {
   return s
     .toLowerCase()

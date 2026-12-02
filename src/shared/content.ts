@@ -585,7 +585,7 @@ export const BOT_PERSONAS: BotPersona[] = [
         "{gift}? Fine. For now.",
         "Oh, {gift}. I'll be trading up shortly, dear.",
         "Opening this only to scout the competition.",
-        "{gift}. Cute. Not as cute as what I'm about to take.",
+        "{gift}. Cute. Someone better guard theirs next.",
         "Hold this, I have stealing to do next round.",
         "Well, it's no {gift}... oh wait, it is.",
       ],
