@@ -1,4 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { hasWebGL } from "../scene3d/materials.ts";
+const HeroStage3D = lazy(() => import("../scene3d/HeroStage3D.tsx"));
 import { AnimatePresence, motion } from "motion/react";
 import confetti from "canvas-confetti";
 import { navigate } from "../App.tsx";
@@ -79,6 +81,7 @@ export function Landing() {
   const [code, setCode] = useState("");
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [popped, setPopped] = useState<number | null>(null);
+  const [webgl] = useState(() => hasWebGL());
 
   useEffect(() => {
     document.title = "YOINK! · The White Elephant gift swap, live";
@@ -220,6 +223,12 @@ export function Landing() {
           </div>
 
           <div className="hero-art">
+            {webgl ? (
+              <Suspense fallback={<div className="hero-glow" aria-hidden />}>
+                <HeroStage3D />
+              </Suspense>
+            ) : (
+              <>
             <div className="hero-glow" aria-hidden />
             {HERO.map((h, i) => {
               const isOpen = popped === i;
@@ -284,6 +293,8 @@ export function Landing() {
             <span className="hero-hint dim small" aria-hidden>
               Tap a gift to peek inside ✨
             </span>
+              </>
+            )}
           </div>
         </section>
 

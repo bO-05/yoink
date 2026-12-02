@@ -31,7 +31,7 @@ import {
 } from "./hub.ts";
 import { loadRecap, warmStore } from "./store.ts";
 
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "3.0.0";
 
 export const config: Config = {
   path: "/api/*",

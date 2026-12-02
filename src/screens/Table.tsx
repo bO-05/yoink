@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { hasWebGL } from "../scene3d/materials.ts";
+const TableStage3D = lazy(() => import("../scene3d/TableStage3D.tsx"));
 import { AnimatePresence, motion } from "motion/react";
 import { useRoom } from "./Room.tsx";
 import { GiftBox } from "../ui/GiftBox.tsx";
@@ -19,6 +21,8 @@ export function Table() {
   const [eyes, setEyes] = useState<Record<string, string | null>>({});
   const [shaking, setShaking] = useState<Record<string, number>>({});
   const [hintBubble, setHintBubble] = useState<{ giftId: string; text: string } | null>(null);
+  const [show3D, setShow3D] = useState(() => hasWebGL());
+  const subscribeFx = useCallback((fn: Parameters<typeof client.onFx>[0]) => client.onFx(fn), [client]);
 
   useEffect(() => setSelected(null), [turn?.n]);
   useEffect(() => {
@@ -116,11 +120,43 @@ export function Table() {
           duels={room.settings.duels}
         />
 
+        {show3D && (
+          <div className="table-3d-container">
+            <Suspense fallback={null}>
+              <TableStage3D
+                room={room}
+                duel={state.duel}
+                selectedId={selected}
+                myGiftId={myGiftId}
+                eyes={eyes}
+                stageMode={tv}
+                subscribeFx={subscribeFx}
+                onSelectGift={(g) => (g.opened ? tapOpened(g) : tapPile(g))}
+              />
+            </Suspense>
+            {!tv && (
+              <button
+                type="button"
+                className="pill stage-3d-toggle"
+                onClick={() => setShow3D(false)}
+                title="Hide 3D tabletop"
+              >
+                Hide 3D
+              </button>
+            )}
+          </div>
+        )}
+
         <section className="pile card" aria-label="Wrapped gifts">
           <div className="section-head">
             <h2>
               Under the tree <span className="dim">· {pile.length} wrapped</span>
             </h2>
+            {!show3D && hasWebGL() && (
+              <button type="button" className="pill" onClick={() => setShow3D(true)} style={{ cursor: "pointer" }}>
+                ✨ Show 3D Table
+              </button>
+            )}
             {!myTurn && pile.length > 0 && <span className="dim small">Tap any box to shake it</span>}
             {myTurn && turn?.kind !== "final" && <span className="hint-glow small">Pick a box or yoink a gift below</span>}
           </div>

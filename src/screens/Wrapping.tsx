@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { hasWebGL } from "../scene3d/materials.ts";
+const GiftPreview3D = lazy(() => import("../scene3d/GiftPreview3D.tsx"));
 import { AnimatePresence, motion } from "motion/react";
 import { useRoom } from "./Room.tsx";
 import { GiftBox } from "../ui/GiftBox.tsx";
@@ -252,6 +254,7 @@ function WrapForm({
   const [wrap, setWrap] = useState<WrapStyle>(initial?.wrap ?? randomWrap());
   const [picker, setPicker] = useState(false);
   const [wrapping, setWrapping] = useState(false);
+  const [webgl] = useState(() => hasWebGL());
   const [ph] = useState(() => PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)]);
 
   const suggestions = useMemo(() => suggestIcons(title, 6), [title]);
@@ -297,21 +300,28 @@ function WrapForm({
       <div className="wrap-preview">
         <div className="preview-stage">
           <div className="preview-rays" aria-hidden />
-          {/* Open-lid peek: the gift sits tucked inside the open box, then seals shut on Wrap! */}
-          <motion.div
-            className="preview-peek-item"
-            animate={wrapping ? { y: 34, scale: 0.4, opacity: 0 } : { y: [0, -5, 0], scale: 1, opacity: 1 }}
-            transition={
-              wrapping ? { duration: 0.3 } : { y: { duration: 2.4, repeat: Infinity, ease: "easeInOut" } }
-            }
-          >
-            <Icon slug={shownIcon} size={80} alt={iconLabel(shownIcon)} />
-          </motion.div>
-          <div className="preview-box">
-            <GiftBox wrap={wrap} size={136} lid={wrapping ? 0 : 0.72} />
-          </div>
+          {webgl ? (
+            <Suspense fallback={<GiftBox wrap={wrap} size={136} lid={wrapping ? 0 : 0.72} />}>
+              <GiftPreview3D wrap={wrap} icon={shownIcon} wrapping={wrapping} />
+            </Suspense>
+          ) : (
+            <>
+              <motion.div
+                className="preview-peek-item"
+                animate={wrapping ? { y: 34, scale: 0.4, opacity: 0 } : { y: [0, -5, 0], scale: 1, opacity: 1 }}
+                transition={
+                  wrapping ? { duration: 0.3 } : { y: { duration: 2.4, repeat: Infinity, ease: "easeInOut" } }
+                }
+              >
+                <Icon slug={shownIcon} size={80} alt={iconLabel(shownIcon)} />
+              </motion.div>
+              <div className="preview-box">
+                <GiftBox wrap={wrap} size={136} lid={wrapping ? 0 : 0.72} />
+              </div>
+            </>
+          )}
         </div>
-        <p className="dim small center">Lid shuts tight when you wrap</p>
+        <p className="dim small center">{webgl ? "Drag to spin 360° · lid seals when you wrap" : "Lid shuts tight when you wrap"}</p>
       </div>
 
       <div className="wrap-fields">
