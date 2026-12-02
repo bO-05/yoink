@@ -10,7 +10,8 @@ const res = await fetch(`${base}/api/rooms`, { method: "POST", body: JSON.string
 const { code } = await res.json();
 log("room", code);
 
-function player(name, isHost) {
+function player(name) {
+  let isHost = false;
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`${wsBase}/api/ws`);
     const me = { id: null, ws, fx: 0, errors: [] };
@@ -22,6 +23,7 @@ function player(name, isHost) {
       const m = JSON.parse(ev.data);
       if (m.t === "welcome") {
         me.id = m.you.playerId;
+        isHost = m.room.hostId === me.id;
         log(name, "welcome; host?", m.room.hostId === me.id);
       }
       if (m.t === "error") {
@@ -32,6 +34,7 @@ function player(name, isHost) {
       if (m.t === "state" && m.myGiftId) me.myGiftId = m.myGiftId;
       if (m.t !== "state" && m.t !== "welcome") return;
       const r = m.room;
+      isHost = r.hostId === me.id;
       if (isHost && r.phase === "lobby" && r.players.length >= 3 + humans && !me.started) {
         me.started = true;
         ws.send(JSON.stringify({ t: "settings", settings: { turnSeconds: 20 } }));
