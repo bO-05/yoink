@@ -2081,7 +2081,10 @@ code {
     width: calc(100% - 22px);
   }
   .hero-art {
-    height: 245px;
+    height: 268px;
+  }
+  .hero-hint {
+    bottom: -6px;
   }
   .hero-gift svg {
     width: 68%;
@@ -2147,7 +2150,7 @@ code {
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 4px;
+    padding: 6px 8px 8px;
   }
   .pile-gift {
     scroll-snap-align: start;

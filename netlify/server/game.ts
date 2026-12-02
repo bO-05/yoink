@@ -773,7 +773,7 @@ export class Game {
         icon: "ninja",
         playerId: thief.id,
         tone: "crimson",
-        blurb: `${thief.name} pulled off ${times(thief.stats.steals)} yoinks. Zero remorse.`,
+        blurb: `${thief.name} pulled off ${thief.stats.steals} yoinks. Zero remorse.`,
       });
     const blocker = by(
       players.filter((p) => !awarded.has(p.id)),
@@ -786,7 +786,7 @@ export class Game {
         icon: "shield",
         playerId: blocker.id,
         tone: "gold",
-        blurb: `${blocker.name} won ${times(blocker.stats.blocks)} tug-of-war showdown${blocker.stats.blocks > 1 ? "s" : ""}. Hands off.`,
+        blurb: `${blocker.name} won ${blocker.stats.blocks} tug-of-war showdown${blocker.stats.blocks > 1 ? "s" : ""}. Hands off.`,
       });
     const victim = by(
       players.filter((p) => !awarded.has(p.id)),

@@ -540,15 +540,19 @@ export class Hub {
         const defender = g.player(e.actor);
         const thief = g.player(e.target);
         const gift = g.gift(e.giftId)!;
+        const blockPool = [
+          `Not today, ${thief?.name ?? "pal"}! ${gift.title} stays right here.`,
+          `Hands off ${gift.title}! Better luck next turn.`,
+          `Nice try, ${thief?.name ?? "friend"}. Iron grip.`,
+          `You'll have to pull harder than that!`,
+          `Defended! ${gift.title} isn't going anywhere.`,
+          `Sorry ${thief?.name ?? "there"}, I've been training for this.`,
+        ];
+        const fresh = blockPool.filter((l) => !this.usedLines.has(l));
         const say = defender?.isBot
-          ? line(
-              defender.persona,
-              "frozen",
-              { gift: gift.title, thief: thief?.name ?? "" },
-              Math.random,
-              this.usedLines,
-            )
+          ? (fresh.length ? fresh : blockPool)[randomInt((fresh.length ? fresh : blockPool).length)]
           : undefined;
+        if (say) this.usedLines.add(say);
         this.broadcast({ t: "fx", kind: "block", actor: e.actor, target: e.target, giftId: e.giftId, line: say });
         if (say) g.feed({ kind: "say", text: say, actor: e.actor });
       } else if (e.kind === "swap") {

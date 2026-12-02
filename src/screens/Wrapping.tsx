@@ -458,7 +458,7 @@ function WrapForm({
         </div>
 
         <button className="btn btn-primary btn-lg" type="submit" disabled={wrapping}>
-          {title.trim() ? "Wrap it & put it under the tree" : "Surprise me, then wrap it"}
+          {title.trim() ? "Wrap it & put it under the tree" : "Pick a surprise gift for me 🎲"}
         </button>
       </div>
 
