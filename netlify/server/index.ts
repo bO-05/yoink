@@ -5,7 +5,7 @@
 import { getWebSockets, onHealthCheck, onShutdown, upgradeWebSocket, type Config, type Context } from "@netlify/server";
 import { CODE_RE, normalizeCode } from "../../src/shared/rules.ts";
 import { aiAvailable, aiStats } from "./ai.ts";
-import { allHubs, createHub, flushAll, getHub, instance, newConn, onClose, onMessage, stats } from "./hub.ts";
+import { allHubs, createHub, flushAll, getHub, handoff, instance, newConn, onClose, onMessage, setSiteUrl, stats } from "./hub.ts";
 import { loadRecap } from "./store.ts";
 
 export const config: Config = {
@@ -35,6 +35,7 @@ export default async (req: Request, context: Context) => {
   const path = url.pathname.replace(/\/+$/, "");
   if (context?.server?.region && instance.region === "local") instance.region = context.server.region;
   if (context?.deploy?.id && !instance.deployId) instance.deployId = context.deploy.id;
+  setSiteUrl(context?.site?.url);
 
   if (path === "/api/ws") {
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -101,7 +102,7 @@ export default async (req: Request, context: Context) => {
   }
 
   if (path === "/api/health") {
-    return json({ ok: true, instance: instance.id, uptimeMs: Date.now() - instance.bootedAt });
+    return json({ ok: true, instance: instance.id, deployId: instance.deployId, uptimeMs: Date.now() - instance.bootedAt, handoff });
   }
 
   return json({ error: "Not found" }, { status: 404 });

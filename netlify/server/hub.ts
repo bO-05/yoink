@@ -576,7 +576,22 @@ export async function createHub(opts: { bots?: number; solo?: boolean }): Promis
 export async function getHub(code: string): Promise<Hub | null> {
   if (!CODE_RE.test(code)) return null;
   const live = rooms.get(code);
-  if (live) return live;
+  if (live) {
+    // A room nobody is connected to may be stale here: another instance (e.g. the previous
+    // deploy handing over) may have saved a newer snapshot. Prefer the newest.
+    if (live.conns.size === 0) {
+      const stored = await loadRoom(code);
+      if (stored && stored.version > live.game.s.version && rooms.get(code) === live) {
+        live.dispose();
+        const fresh = new Hub(stored);
+        rooms.set(code, fresh);
+        counters.restoredRooms++;
+        fresh.rearmAfterRestore();
+        return fresh;
+      }
+    }
+    return live;
+  }
   const pending = loading.get(code);
   if (pending) return pending;
   const p = (async () => {
@@ -695,3 +710,50 @@ setInterval(() => {
     }
   }
 }, 60_000).unref();
+
+// ---------- deploy handoff ----------
+// After a new production deploy goes live, this (older) instance keeps its open WebSockets
+// until it is shut down. To avoid two instances running the same party, every few seconds we
+// ask the site which deploy is published. If it isn't ours, we save every room to Blobs and
+// close sockets with 1012: clients reconnect straight to the new deploy, which restores them.
+let siteUrl: string | null = null;
+let handingOff = false;
+export function setSiteUrl(url: string | undefined) {
+  if (url && !siteUrl) siteUrl = url.replace(/\/$/, "");
+}
+export const handoff = { checks: 0, handedOff: 0 };
+
+async function checkSuperseded() {
+  if (handingOff || !siteUrl || !instance.deployId || instance.deployId === "0") return;
+  let open = 0;
+  for (const h of rooms.values()) open += h.conns.size;
+  if (open === 0) return;
+  handoff.checks++;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch(`${siteUrl}/api/health`, { signal: ctrl.signal, headers: { "cache-control": "no-cache" } });
+    clearTimeout(t);
+    if (!res.ok) return;
+    const live = (await res.json()) as { deployId?: string | null };
+    if (!live.deployId || live.deployId === instance.deployId) return;
+    handingOff = true;
+    console.log(`[handoff] deploy ${live.deployId} is live; handing ${rooms.size} rooms over from ${instance.deployId}`);
+    await flushAll();
+    for (const h of rooms.values()) {
+      for (const c of h.conns) {
+        try {
+          c.ws.close(1012, "New version deployed");
+        } catch {
+          /* ignore */
+        }
+      }
+      h.dispose();
+    }
+    handoff.handedOff += rooms.size;
+    rooms.clear();
+  } catch {
+    /* network hiccup: try again next tick */
+  }
+}
+setInterval(() => void checkSuperseded(), 5000).unref();

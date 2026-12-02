@@ -17,6 +17,7 @@ export interface ClientState {
   instance: InstanceInfo | null;
   latencyMs: number | null;
   reconnects: number;
+  lastCloseReason: string;
 }
 
 type FxListener = (msg: ServerMsg) => void;
@@ -54,6 +55,7 @@ export class GameClient {
     instance: null,
     latencyMs: null,
     reconnects: 0,
+    lastCloseReason: "",
   };
   private ws: WebSocket | null = null;
   private listeners = new Set<() => void>();
@@ -150,7 +152,7 @@ export class GameClient {
       if (this.ws !== ws) return;
       if (this.pingTimer) clearInterval(this.pingTimer);
       if (this.stopped || this.state.status === "gone") return;
-      this.set({ status: "reconnecting", reconnects: this.state.reconnects + 1 });
+      this.set({ status: "reconnecting", reconnects: this.state.reconnects + 1, lastCloseReason: ev.reason || "" });
       const delay = ev.code === 1012 ? 50 : Math.min(8000, 400 * 2 ** this.retry) + Math.random() * 300;
       this.retry++;
       this.retryTimer = window.setTimeout(() => this.connect(), delay);

@@ -95,7 +95,8 @@ function ConnectedInner({ code, tv, quick, client }: { code: string; name: strin
   // after a reconnect, reassure people the server kept their seat
   const lastStatus = useRef(state.status);
   useEffect(() => {
-    if (lastStatus.current === "reconnecting" && state.status === "open") toast("Reconnected. The server kept your seat.");
+    if (lastStatus.current === "reconnecting" && state.status === "open")
+      toast(/deployed/i.test(state.lastCloseReason) ? "A new version just shipped. You're back in your seat." : "Reconnected. The server kept your seat.");
     lastStatus.current = state.status;
   }, [state.status]);
 
