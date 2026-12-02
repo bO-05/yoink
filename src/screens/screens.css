@@ -753,7 +753,7 @@ code {
 /* ================= Table ================= */
 .table-layout {
   display: grid;
-  grid-template-columns: 1fr 320px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 18px;
   align-items: start;
 }
@@ -761,6 +761,7 @@ code {
   display: grid;
   gap: 16px;
   min-width: 0;
+  max-width: 100%;
 }
 .table-side {
   position: sticky;
@@ -802,11 +803,15 @@ code {
 }
 .pile {
   padding: 16px 18px 18px;
+  min-width: 0;
+  max-width: 100%;
 }
 .pile-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 .pile-gift {
   position: relative;
@@ -888,6 +893,7 @@ code {
   padding: 12px;
   display: grid;
   gap: 10px;
+  min-width: 0;
   border-top: 3px solid var(--pc);
   transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
   box-shadow:
@@ -2046,7 +2052,7 @@ code {
   .lobby,
   .wrap-layout,
   .table-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .invite,
   .tree-card,
@@ -2151,7 +2157,7 @@ code {
     height: 68px;
   }
   .seats {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
   .seat {

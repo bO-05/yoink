@@ -146,13 +146,20 @@ function ShowdownArena({
           <div className="tug-center-line" />
           {/* Stretched golden-crimson braided ribbon */}
           <svg className="tug-ribbon-svg" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden>
+            <defs>
+              <linearGradient id="ropeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#ff4d57" />
+                <stop offset="50%" stopColor="#ffd166" />
+                <stop offset="100%" stopColor="#3ddc97" />
+              </linearGradient>
+            </defs>
             <line
               x1="0"
               y1="20"
               x2="300"
               y2="20"
               stroke="url(#ropeGrad)"
-              strokeWidth="10"
+              strokeWidth="12"
               strokeLinecap="round"
             />
             <line
@@ -160,26 +167,19 @@ function ShowdownArena({
               y1="20"
               x2="300"
               y2="20"
-              stroke="rgba(255,255,255,0.45)"
-              strokeWidth="3"
+              stroke="rgba(255,255,255,0.55)"
+              strokeWidth="3.5"
               strokeDasharray="10 10"
             />
-            <defs>
-              <linearGradient id="ropeGrad" x1="0" x2="1">
-                <stop offset="0%" stopColor="#ff4d4d" />
-                <stop offset="50%" stopColor="#ffd166" />
-                <stop offset="100%" stopColor="#3ddc97" />
-              </linearGradient>
-            </defs>
           </svg>
-          <motion.div
-            className="tug-knot"
-            style={{ left: `${knotPct}%` }}
-            animate={{ rotate: duel.pos * 18, scale: [1, 1.08, 1] }}
-            transition={{ duration: 0.12 }}
-          >
-            <Icon slug={gift?.icon} size={76} alt={gift?.title ?? ""} />
-          </motion.div>
+          <div className="tug-knot" style={{ left: `${knotPct}%` }}>
+            <motion.div
+              animate={{ rotate: duel.pos * 18, scale: [1, 1.08, 1] }}
+              transition={{ duration: 0.12 }}
+            >
+              <Icon slug={gift?.icon} size={74} alt={gift?.title ?? ""} />
+            </motion.div>
+          </div>
         </div>
 
         <div className={`tug-side right ${!thiefLead ? "winning" : ""}`}>
