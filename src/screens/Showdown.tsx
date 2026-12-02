@@ -147,7 +147,7 @@ function ShowdownArena({
           {/* Stretched golden-crimson braided ribbon */}
           <svg className="tug-ribbon-svg" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden>
             <defs>
-              <linearGradient id="ropeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <linearGradient id="ropeGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="0">
                 <stop offset="0%" stopColor="#ff4d57" />
                 <stop offset="50%" stopColor="#ffd166" />
                 <stop offset="100%" stopColor="#3ddc97" />
