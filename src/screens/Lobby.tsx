@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRoom } from "./Room.tsx";
 import { Avatar, Icon, QR, copy, share, playerColor } from "../ui/kit.tsx";
 import { sfx } from "../fx/sound.ts";
@@ -17,8 +17,19 @@ export function Lobby() {
     prev.current = count;
   }, [count]);
 
+  const [showInvite, setShowInvite] = useState(false);
+  const compactInvite = !isHost && !tv && !showInvite;
   return (
-    <div className="lobby">
+    <div className={`lobby ${isHost || tv ? "" : "guest-view"}`}>
+      {compactInvite ? (
+        <section className="card invite invite-compact">
+          <p className="eyebrow">Party code</p>
+          <div className="invite-code display mono small-code">{room.code}</div>
+          <button className="btn btn-sm" onClick={() => setShowInvite(true)}>
+            <Icon slug="link" size={18} /> Invite more people
+          </button>
+        </section>
+      ) : (
       <section className="card invite">
         <p className="eyebrow">Invite your people</p>
         <div className="invite-code display mono" aria-label={`Party code ${room.code.split("").join(" ")}`}>
@@ -44,6 +55,7 @@ export function Lobby() {
           )}
         </div>
       </section>
+      )}
 
       <section className="card guests">
         <div className="row" style={{ justifyContent: "space-between" }}>

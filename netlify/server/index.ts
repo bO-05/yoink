@@ -58,13 +58,15 @@ export default async (req: Request, context: Context) => {
       return json({ error: "Easy there, Santa. Too many parties at once." }, { status: 429 });
     }
     let bots = 0;
+    let solo = false;
     try {
-      const body = (await req.json()) as { bots?: number };
+      const body = (await req.json()) as { bots?: number; solo?: boolean };
       bots = Number(body?.bots) || 0;
+      solo = body?.solo === true;
     } catch {
       /* empty body is fine */
     }
-    const hub = await createHub({ bots });
+    const hub = await createHub({ bots, solo });
     return json({ code: hub.code }, { status: 201 });
   }
 

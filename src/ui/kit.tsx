@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { PLAYER_COLORS } from "../shared/rules.ts";
 import type { PublicPlayer } from "../shared/types.ts";
@@ -240,7 +241,7 @@ export function Modal({ open, onClose, children, label }: { open: boolean; onClo
     addEventListener("keydown", k);
     return () => removeEventListener("keydown", k);
   }, [open, onClose]);
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -265,14 +266,19 @@ export function Modal({ open, onClose, children, label }: { open: boolean; onClo
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
 export function copy(text: string, msg = "Link copied!") {
-  navigator.clipboard?.writeText(text).then(
+  if (!navigator.clipboard) {
+    toast(`Copy this link: ${text}`);
+    return;
+  }
+  navigator.clipboard.writeText(text).then(
     () => toast(msg),
-    () => toast(text),
+    () => toast(`Copy this link: ${text}`),
   );
 }
 

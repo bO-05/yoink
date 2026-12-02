@@ -42,7 +42,7 @@ export function Landing() {
     sfx.pop();
     setBusy(kind);
     try {
-      const c = await createRoom(kind === "solo" ? 4 : 0);
+      const c = await createRoom(kind === "solo" ? 6 : 0, kind === "solo");
       navigate(`/p/${c}${kind === "solo" ? "?quick=1" : ""}`);
     } catch (e) {
       toast((e as Error).message, "err");
@@ -79,7 +79,7 @@ export function Landing() {
         <section className="hero">
           <div className="hero-copy">
             <motion.p className="eyebrow" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-              A holiday party game · 3–16 players · no sign-up
+              Holiday party game · 3–16 players · <span className="nowrap">no sign-up</span>
             </motion.p>
             <motion.h1 className="display hero-title" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
               Unwrap it.
@@ -271,7 +271,7 @@ function LiveStrip({ stats }: { stats: StatsResponse | null }) {
           <span className="pill mono">
             {stats.rooms} {stats.rooms === 1 ? "party" : "parties"}
           </span>
-          <span className="pill mono">{stats.sockets} sockets open</span>
+          <span className="pill mono">{stats.sockets} {stats.sockets === 1 ? "socket" : "sockets"} open</span>
           <span className="pill mono">{stats.giftsYoinked} {stats.giftsYoinked === 1 ? "yoink" : "yoinks"} since it woke up</span>
         </>
       ) : (

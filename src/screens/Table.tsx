@@ -9,7 +9,8 @@ import { TURN_GRACE_MS } from "../shared/timing.ts";
 import { Feed } from "./Feed.tsx";
 
 export function Table() {
-  const { room, me, client, player, tv } = useRoom();
+  const { room, me, client, player, tv, state } = useRoom();
+  const myGiftId = state.you.myGiftId;
   const now = useNow(client);
   const turn = room.turn;
   const current = player(turn?.playerId);
@@ -19,8 +20,11 @@ export function Table() {
   const [shaking, setShaking] = useState<Record<string, number>>({});
   const [hintBubble, setHintBubble] = useState<{ giftId: string; text: string } | null>(null);
 
-  // reset selection each turn
+  // reset selection each turn; on your turn bring the banner + pile into view
   useEffect(() => setSelected(null), [turn?.n]);
+  useEffect(() => {
+    if (myTurn && window.scrollY > 160) window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [myTurn, turn?.n]);
 
   // live "eyeing" and shakes from other players
   useEffect(
@@ -54,6 +58,12 @@ export function Table() {
   };
 
   function tapPile(g: PublicGift) {
+    if (myTurn && turn?.kind !== "final" && g.id === myGiftId && pile.length > 1) {
+      sfx.error();
+      setHintBubble({ giftId: g.id, text: "That's the one you brought! Pick another." });
+      setTimeout(() => setHintBubble((h) => (h?.giftId === g.id ? null : h)), 2200);
+      return;
+    }
     if (myTurn && turn?.kind !== "final") {
       sfx.tap();
       setSelected(g.id === selected ? null : g.id);
@@ -127,19 +137,20 @@ export function Table() {
                   <motion.button
                     key={g.id}
                     layout
-                    className={`pile-gift ${isSel ? "selected" : ""} ${myTurn && turn?.kind !== "final" ? "pickable" : ""}`}
+                    className={`pile-gift ${isSel ? "selected" : ""} ${myTurn && turn?.kind !== "final" && g.id !== myGiftId ? "pickable" : ""} ${g.id === myGiftId ? "is-mine" : ""}`}
                     style={{ ["--ec" as string]: eyers[0] ? playerColor(eyers[0]) : "transparent" }}
                     onClick={() => tapPile(g)}
                     initial={{ opacity: 0, scale: 0.5 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 1.4, y: -30, transition: { duration: 0.35 } }}
                     transition={{ delay: Math.min(i * 0.03, 0.4) }}
-                    aria-label={`Wrapped gift ${g.slot + 1}${g.hint ? `. Hint: ${g.hint}` : ""}`}
+                    aria-label={`Wrapped gift ${g.slot + 1}${g.id === myGiftId ? " (the one you brought)" : ""}${g.hint ? `. Hint: ${g.hint}` : ""}`}
                     aria-pressed={isSel}
                   >
                     <div key={shaking[g.id] ?? 0} className={shaking[g.id] ? "shaking" : ""} style={{ animationDelay: "0s" }}>
                       <GiftBox wrap={g.wrap} size={tv ? 120 : 92} />
                     </div>
+                    {g.id === myGiftId && <span className="mine-tag">yours</span>}
                     {eyers.length > 0 && (
                       <span className="eyers">
                         {eyers.slice(0, 3).map((p) => (

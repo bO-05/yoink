@@ -99,10 +99,13 @@ export function RecapView({ recap, meId, live }: { recap: Recap; meId?: string; 
               >
                 <Icon slug={a.icon} size={56} />
                 <h3>{a.title}</h3>
-                {pl && (
+                {pl ? (
                   <div className="row award-who">
-                    <Avatar player={pl} size={28} /> <strong>{pl.id === meId ? "You" : pl.name}</strong>
+                    <Avatar player={pl} size={28} /> <strong>{pl.name}</strong>
+                    {pl.id === meId && <span className="you-tag">you</span>}
                   </div>
+                ) : (
+                  a.giftId && <strong className="award-gift">{recap.gifts.find((g) => g.id === a.giftId)?.title}</strong>
                 )}
                 <p className="muted small">{a.blurb}</p>
               </motion.article>
@@ -123,8 +126,8 @@ export function RecapView({ recap, meId, live }: { recap: Recap; meId?: string; 
                 <div className="grow" style={{ minWidth: 0 }}>
                   <strong>{g.title}</strong>
                   <div className="dim small">
-                    from <span className="giver">{giver ? (giver.id === meId ? "you" : giver.name) : "?"}</span> → went home with{" "}
-                    <span className="holder">{holder ? (holder.id === meId ? "you" : holder.name) : "?"}</span>
+                    from <span className="giver">{giver ? giver.name + (giver.id === meId ? " (you)" : "") : "?"}</span> → went home with{" "}
+                    <span className="holder">{holder ? holder.name + (holder.id === meId ? " (you)" : "") : "?"}</span>
                     {g.steals > 0 ? ` · yoinked ${g.steals}×` : ""}
                     {g.frozen ? " · frozen" : ""}
                   </div>

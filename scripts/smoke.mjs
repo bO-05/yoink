@@ -29,6 +29,7 @@ function player(name, isHost) {
         log(name, "ERROR", m.message);
       }
       if (m.t === "fx") me.fx++;
+      if (m.t === "state" && m.myGiftId) me.myGiftId = m.myGiftId;
       if (m.t !== "state" && m.t !== "welcome") return;
       const r = m.room;
       if (isHost && r.phase === "lobby" && r.players.length >= 3 + humans && !me.started) {
@@ -44,7 +45,8 @@ function player(name, isHost) {
       if (r.phase === "playing" && r.turn && r.turn.playerId === me.id && r.turn.n !== lastTurn) {
         lastTurn = r.turn.n;
         const stealable = r.gifts.filter((g) => g.opened && !g.frozen && g.holderId !== me.id && g.id !== r.turn.noStealBack);
-        const pile = r.gifts.filter((g) => !g.opened);
+        const all = r.gifts.filter((g) => !g.opened);
+        const pile = all.filter((g) => g.id !== me.myGiftId).length ? all.filter((g) => g.id !== me.myGiftId) : all;
         setTimeout(() => {
           if (r.turn.kind === "final") ws.send(JSON.stringify({ t: "keep" }));
           else if (stealable.length && Math.random() < 0.5) ws.send(JSON.stringify({ t: "steal", giftId: stealable[0].id }));

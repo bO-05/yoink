@@ -1,10 +1,10 @@
 import type { Recap, ServerStats } from "../shared/types.ts";
 
-export async function createRoom(bots = 0): Promise<string> {
+export async function createRoom(bots = 0, solo = false): Promise<string> {
   const res = await fetch("/api/rooms", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ bots }),
+    body: JSON.stringify({ bots, solo }),
   });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));

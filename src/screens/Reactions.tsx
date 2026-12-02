@@ -16,6 +16,7 @@ export function Reactions() {
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const idRef = useRef(0);
   const lastSent = useRef(0);
+  const [open, setOpen] = useState(false);
 
   useEffect(
     () =>
@@ -44,6 +45,7 @@ export function Reactions() {
   }
 
   if (room.phase === "lobby" || room.phase === "wrapping") return null;
+  const hideBar = room.phase === "reveal" || (room.turn?.playerId === me?.id && !!me);
   return (
     <>
       <div className="floaters" aria-hidden>
@@ -63,13 +65,31 @@ export function Reactions() {
           ))}
         </AnimatePresence>
       </div>
-      <div className="react-bar card" role="toolbar" aria-label="Send a reaction">
-        {REACTIONS.map((e) => (
-          <button key={e} onClick={() => react(e)} aria-label={`React ${e}`}>
-            {e}
+      {!hideBar && (
+        <div className={`react-dock ${open ? "open" : ""}`}>
+          <AnimatePresence>
+            {open && (
+              <motion.div
+                className="react-bar card"
+                role="toolbar"
+                aria-label="Send a reaction"
+                initial={{ opacity: 0, x: -10, scale: 0.9 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -10, scale: 0.9 }}
+              >
+                {REACTIONS.map((e) => (
+                  <button key={e} onClick={() => react(e)} aria-label={`React ${e}`}>
+                    {e}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <button className="react-fab" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? "Close reactions" : "Send a reaction"}>
+            {open ? "×" : "😂"}
           </button>
-        ))}
-      </div>
+        </div>
+      )}
     </>
   );
 }

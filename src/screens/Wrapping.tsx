@@ -201,7 +201,12 @@ function WrapForm({
 
       <div className="wrap-fields">
         <div className="field">
-          <label htmlFor="gift-title">What's in the box?</label>
+          <label htmlFor="gift-title" className="row" style={{ justifyContent: "space-between" }}>
+            <span>What's in the box?</span>
+            <span className={`dim small mono ${title.length >= LIMITS.giftTitle ? "warn" : ""}`} aria-live="polite">
+              {title.length}/{LIMITS.giftTitle}
+            </span>
+          </label>
           <div className="row">
             <input
               id="gift-title"
@@ -215,7 +220,7 @@ function WrapForm({
               placeholder={ph}
               autoFocus
             />
-            <button type="button" className="btn surprise-btn" onClick={surprise} title="Let the elves pick a gift">
+            <button type="button" className="btn surprise-btn" onClick={surprise} title="Let the elves pick a gift" aria-label="Surprise me: let the elves pick a gift">
               🎲 <span className="hide-sm">Surprise me</span>
             </button>
           </div>

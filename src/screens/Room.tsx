@@ -87,6 +87,18 @@ function ConnectedInner({ code, tv, quick, client }: { code: string; name: strin
     }
   }, [quick, room, isHost, client, code]);
 
+  // new phase: start at the top (phones keep the old scroll position otherwise)
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [room?.phase]);
+
+  // after a reconnect, reassure people the server kept their seat
+  const lastStatus = useRef(state.status);
+  useEffect(() => {
+    if (lastStatus.current === "reconnecting" && state.status === "open") toast("Reconnected. The server kept your seat.");
+    lastStatus.current = state.status;
+  }, [state.status]);
+
   // your-turn nudge
   const myTurn = room?.phase === "playing" && room.turn?.playerId === me?.id;
   useEffect(() => {
@@ -143,7 +155,7 @@ function ConnectedInner({ code, tv, quick, client }: { code: string; name: strin
 
   return (
     <Ctx.Provider value={value}>
-      <Shell code={code} tv={tv}>
+      <Shell code={code} tv={tv} chip={<ServerChip state={state} />}>
         <AnimatePresence mode="wait">
           <motion.div
             key={room.phase}
@@ -167,7 +179,17 @@ function ConnectedInner({ code, tv, quick, client }: { code: string; name: strin
   );
 }
 
-function Shell({ code, children, tv }: { code: string; children: React.ReactNode; tv?: boolean }) {
+function ServerChip({ state }: { state: ClientState }) {
+  if (!state.instance) return null;
+  return (
+    <a className="pill server-pill" href="/how" target="_blank" rel="noreferrer" title="This party runs on one long-lived Netlify Server instance. Click to see how.">
+      <span className="live-dot" /> Netlify Server · {state.instance.id}
+      {state.latencyMs != null && <span className="dim mono">{state.latencyMs} ms</span>}
+    </a>
+  );
+}
+
+function Shell({ code, children, tv, chip }: { code: string; children: React.ReactNode; tv?: boolean; chip?: React.ReactNode }) {
   const [rules, setRules] = useState(false);
   return (
     <>
@@ -176,6 +198,7 @@ function Shell({ code, children, tv }: { code: string; children: React.ReactNode
         <header className="topbar">
           <Logo small />
           <div className="row">
+            {chip}
             <button className="pill code-chip mono" onClick={() => copy(`${location.origin}/p/${code}`, "Invite link copied!")} title="Copy invite link">
               <span className="dim">Party</span> <strong>{code}</strong> <Icon slug="link" size={16} />
             </button>
@@ -214,7 +237,7 @@ function Shell({ code, children, tv }: { code: string; children: React.ReactNode
             <li>
               <Icon slug="ice" size={36} />
               <span>
-                <strong>Gifts freeze after a few yoinks.</strong> Whoever holds a frozen gift keeps it.
+                <strong>Gifts freeze after 3 yoinks</strong> (the host can change this). Whoever holds a frozen gift keeps it.
               </span>
             </li>
             <li>
@@ -285,6 +308,7 @@ function JoinForm({ code, quick, onJoin }: { code: string; quick: boolean; onJoi
   }
 
   const missing = info && !info.exists;
+  const isNew = !!info?.exists && info.players === 0 && info.phase === "lobby";
   return (
     <Shell code={code}>
       <div className="join-wrap">
@@ -301,11 +325,12 @@ function JoinForm({ code, quick, onJoin }: { code: string; quick: boolean; onJoi
           </div>
         ) : (
           <motion.form className="card join-card" onSubmit={submit} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-            <p className="eyebrow">{quick ? "Solo game with bots" : "You're invited"}</p>
+            <p className="eyebrow">{quick ? "Solo game with bots" : isNew ? "Your party is ready" : "You're invited"}</p>
             <h1 className="display join-title">
-              {quick ? "Ready to yoink?" : info?.host ? `${info.host}'s party` : `Party ${code}`}
+              {quick ? "Ready to yoink?" : isNew ? "What should we call you?" : info?.host ? `${info.host}'s party` : `Party ${code}`}
             </h1>
-            {!quick && info?.exists && (
+            {isNew && <p className="muted">You're the host. Next you'll get a code and a QR to invite people.</p>}
+            {!quick && !isNew && info?.exists && (
               <p className="muted">
                 {info.players ? `${info.players} ${info.players === 1 ? "person is" : "people are"} here` : "Be the first one here"}
                 {info.phase && info.phase !== "lobby" ? " · game in progress, you'll watch this round" : ""}
@@ -347,7 +372,7 @@ function JoinForm({ code, quick, onJoin }: { code: string; quick: boolean; onJoi
               </div>
             </div>
             <button className="btn btn-primary btn-lg" type="submit">
-              {quick ? "Let's play" : "Join the party"}
+              {quick ? "Let's play" : isNew ? "Open my party" : "Join the party"}
             </button>
           </motion.form>
         )}

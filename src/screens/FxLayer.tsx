@@ -120,7 +120,7 @@ function OpenFx({ fx }: { fx: Fx }) {
           <motion.div className="fx-caption" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
             <p className="eyebrow">{isMe ? "You unwrapped" : `${actor?.name ?? "Someone"} unwrapped`}</p>
             <h2 className="display fx-title">{g?.title ?? "…"}</h2>
-            {fx.kind === "own" && <p className="fx-own">…the gift they brought themselves. Awkward.</p>}
+            {fx.kind === "own" && <p className="fx-own">…the gift you brought yourself. Awkward. (Only you know.)</p>}
             {g?.appraisal && (
               <p className="appraisal">
                 <Icon slug="person-elf" size={26} /> <span>“{g.appraisal}”</span>

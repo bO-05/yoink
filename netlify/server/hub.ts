@@ -330,10 +330,12 @@ export class Hub {
         counters.giftsUnwrapped++;
         const actor = g.player(e.actor);
         const gift = g.gift(e.giftId)!;
-        const say = actor?.isBot
-          ? line(actor.persona, e.own ? "ownGift" : "open", { gift: gift.title }, Math.random)
-          : undefined;
-        this.broadcast({ t: "fx", kind: e.own ? "own" : "open", actor: e.actor, giftId: e.giftId, line: say });
+        // Never reveal who brought what before the reveal: only the unwrapper hears it was their own.
+        const say = actor?.isBot ? line(actor.persona, "open", { gift: gift.title }, Math.random) : undefined;
+        for (const c of this.conns) {
+          const own = e.own && c.playerId === e.actor;
+          this.send(c, { t: "fx", kind: own ? "own" : "open", actor: e.actor, giftId: e.giftId, line: say });
+        }
         if (say) g.feed({ kind: "say", text: say, actor: e.actor });
       } else if (e.kind === "steal") {
         counters.giftsYoinked++;
@@ -556,12 +558,13 @@ export function newCode(): string {
   throw new Error("no free room codes");
 }
 
-export async function createHub(opts: { bots?: number }): Promise<Hub> {
+export async function createHub(opts: { bots?: number; solo?: boolean }): Promise<Hub> {
   if (rooms.size > 2000) throw new GameError("busy", "The North Pole is packed. Try again in a minute.");
   let code = newCode();
   // Avoid clobbering a room another instance (or an earlier boot) persisted.
   for (let i = 0; i < 5 && (await loadRoom(code)); i++) code = newCode();
   const hub = new Hub(createRoom(code, deps));
+  hub.game.s.solo = !!opts.solo;
   const bots = Math.max(0, Math.min(8, opts.bots ?? 0));
   const personas = BOT_PERSONAS.slice().sort(() => Math.random() - 0.5).slice(0, bots);
   for (const persona of personas) hub.game.join({ name: persona.name, avatar: persona.avatar, isBot: true, persona });

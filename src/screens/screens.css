@@ -958,16 +958,37 @@ code {
 }
 
 /* reactions */
-.react-bar {
+.react-dock {
   position: fixed;
   left: 16px;
   bottom: calc(16px + var(--safe-b));
   z-index: 30;
   display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 8px;
+}
+.react-fab {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: rgba(18, 32, 27, 0.92);
+  font-size: 24px;
+  box-shadow: var(--shadow);
+  display: grid;
+  place-items: center;
+  transition: transform 0.15s;
+}
+.react-fab:hover {
+  transform: scale(1.08);
+}
+.react-bar {
+  display: flex;
   gap: 2px;
-  padding: 6px;
+  padding: 5px;
   border-radius: 999px;
-  background: rgba(18, 32, 27, 0.85);
+  background: rgba(18, 32, 27, 0.95);
 }
 .react-bar button {
   border: 0;
@@ -1379,7 +1400,7 @@ code {
 .room-page.tv {
   width: min(1600px, 100% - 48px);
 }
-.tv .react-bar {
+.tv .react-dock {
   display: none;
 }
 
@@ -1512,15 +1533,14 @@ code {
     width: 44px !important;
     height: 44px !important;
   }
-  .react-bar {
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: calc(8px + var(--safe-b));
+  .react-dock {
+    left: 10px;
+    bottom: calc(10px + var(--safe-b));
   }
   .react-bar button {
-    width: 36px;
-    height: 36px;
-    font-size: 20px;
+    width: 32px;
+    height: 32px;
+    font-size: 19px;
   }
   .action-bar {
     z-index: 45;
@@ -1565,4 +1585,78 @@ code {
 }
 .rules li .ico {
   flex: none;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+.warn {
+  color: var(--orange) !important;
+}
+/* seat names may wrap to 2 lines, and your own seat is unmistakable */
+.seat-name {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.15;
+}
+.seat.me {
+  border-top-color: var(--gold);
+  outline: 1px solid rgba(255, 209, 102, 0.35);
+}
+.pile-gift .mine-tag {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--gold);
+  color: #2a1d00;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.pile-gift.is-mine {
+  opacity: 0.6;
+}
+.server-pill {
+  text-decoration: none;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.server-pill .live-dot {
+  width: 8px;
+  height: 8px;
+}
+@media (min-width: 1001px) {
+  .action-bar {
+    justify-items: start;
+    padding-left: max(16px, calc((100vw - 1180px) / 2));
+  }
+  .action-inner {
+    width: min(760px, calc(min(1180px, 100vw - 32px) - 338px));
+  }
+}
+@media (max-width: 640px) {
+  .server-pill {
+    display: none;
+  }
+}
+
+.lobby.guest-view .guests {
+  order: -1;
+}
+.invite-compact {
+  gap: 8px;
+}
+.small-code {
+  font-size: 44px;
+}
+@media (min-width: 1001px) {
+  .lobby.guest-view {
+    grid-template-columns: 1fr 300px;
+  }
 }

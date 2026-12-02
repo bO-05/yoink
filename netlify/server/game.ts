@@ -72,6 +72,8 @@ export interface RoomState {
   updatedAt: number;
   version: number;
   round: number;
+  /** quick-play room: the human is seated second so they get more decisions */
+  solo?: boolean;
 }
 
 export type GameEvent =
@@ -323,7 +325,14 @@ export class Game {
     const seated = this.seated.filter((p) => p.wrapped);
     // Anyone who didn't wrap becomes a spectator (callers normally auto-wrap first).
     for (const p of this.seated) if (!p.wrapped) p.spectator = true;
-    const order = shuffle(seated, this.deps.random).map((p) => p.id);
+    let order = shuffle(seated, this.deps.random).map((p) => p.id);
+    if (this.s.solo) {
+      const human = order.find((id) => !this.player(id)!.isBot);
+      if (human && order.length > 2) {
+        order = order.filter((id) => id !== human);
+        order.splice(1, 0, human);
+      }
+    }
     order.forEach((id, i) => {
       const p = this.player(id)!;
       p.order = i;
@@ -390,6 +399,9 @@ export class Game {
     if (!g) throw new GameError("gift", "No such gift.");
     if (g.opened) throw new GameError("opened", "That one's already open.");
     const p = this.player(playerId)!;
+    if (g.broughtBy === p.id && this.wrappedGifts().some((x) => x.broughtBy !== p.id)) {
+      throw new GameError("own", "That's the gift you brought! Pick another one.");
+    }
     g.opened = true;
     g.holderId = p.id;
     g.trail.push(p.id);
@@ -471,7 +483,9 @@ export class Game {
     const p = this.player(t.playerId);
     this.feed({ kind: "timeout", text: `${p?.name ?? "Someone"} ran out of time`, actor: t.playerId });
     if (t.kind === "final") return this.keep(t.playerId);
-    const pile = this.wrappedGifts();
+    const all = this.wrappedGifts();
+    const notMine = all.filter((g) => g.broughtBy !== t.playerId);
+    const pile = notMine.length ? notMine : all;
     const pick = pile[Math.floor(this.deps.random() * pile.length)];
     return this.open(t.playerId, pick.id);
   }
@@ -533,47 +547,66 @@ export class Game {
     const players = this.seated;
     const gifts = this.s.gifts;
     const awards: Award[] = [];
+    const awarded = new Set<string>();
     const by = <T>(arr: T[], f: (x: T) => number) => arr.slice().sort((a, b) => f(b) - f(a))[0];
+    const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+    const give = (a: Award) => {
+      if (a.playerId && awarded.has(a.playerId)) return;
+      if (a.playerId) awarded.add(a.playerId);
+      awards.push(a);
+    };
     const mostStolen = by(gifts, (g) => g.steals);
-    if (mostStolen && mostStolen.steals > 0)
+    if (mostStolen && mostStolen.steals >= 2)
       awards.push({
         id: "hot",
         title: "Hottest Gift",
-        icon: "fire",
+        icon: mostStolen.icon,
         giftId: mostStolen.id,
-        playerId: mostStolen.holderId,
-        blurb: `${mostStolen.title} was yoinked ${mostStolen.steals}× and ended up with ${this.name(mostStolen.holderId)}.`,
+        blurb: `${mostStolen.title} changed hands ${times(mostStolen.steals)} and ended up with ${this.name(mostStolen.holderId)}.`,
       });
     const thief = by(players, (p) => p.stats.steals);
-    if (thief && thief.stats.steals > 0)
-      awards.push({
+    if (thief && thief.stats.steals >= 2)
+      give({
         id: "thief",
         title: "Master Yoinker",
         icon: "ninja",
         playerId: thief.id,
-        blurb: `${thief.name} stole ${thief.stats.steals} time${thief.stats.steals > 1 ? "s" : ""}. No regrets.`,
+        blurb: `${thief.name} stole ${times(thief.stats.steals)}. No regrets.`,
       });
-    const victim = by(players, (p) => p.stats.stolenFrom);
-    if (victim && victim.stats.stolenFrom > 0)
-      awards.push({
+    const victim = by(
+      players.filter((p) => !awarded.has(p.id)),
+      (p) => p.stats.stolenFrom,
+    );
+    if (victim && victim.stats.stolenFrom >= 2)
+      give({
         id: "victim",
         title: "Robbed Blind",
         icon: "see-no-evil-monkey",
         playerId: victim.id,
-        blurb: `${victim.name} got robbed ${victim.stats.stolenFrom} time${victim.stats.stolenFrom > 1 ? "s" : ""}. Thoughts and prayers.`,
+        blurb: `${victim.name} got robbed ${times(victim.stats.stolenFrom)}. Thoughts and prayers.`,
       });
-    const saint = players.find((p) => p.stats.steals === 0 && !p.isBot) ?? players.find((p) => p.stats.steals === 0);
+    const saints = players.filter((p) => p.stats.steals === 0 && !awarded.has(p.id));
+    const saint = saints.find((p) => !p.isBot) ?? saints[0];
     if (saint)
-      awards.push({
+      give({
         id: "saint",
         title: "Pure of Heart",
         icon: "sparkles",
         playerId: saint.id,
         blurb: `${saint.name} never stole a thing. Santa noticed.`,
       });
-    const boomerang = gifts.find((g) => g.holderId === g.broughtBy);
+    const frozenHolder = players.find((p) => !awarded.has(p.id) && this.gift(p.giftId)?.frozen);
+    if (frozenHolder)
+      give({
+        id: "ice",
+        title: "Ice Cold",
+        icon: "ice",
+        playerId: frozenHolder.id,
+        blurb: `${frozenHolder.name} froze ${this.gift(frozenHolder.giftId)!.title} and kept it for good.`,
+      });
+    const boomerang = gifts.find((g) => g.holderId === g.broughtBy && !awarded.has(g.broughtBy));
     if (boomerang)
-      awards.push({
+      give({
         id: "boomerang",
         title: "Boomerang",
         icon: "wrapped-gift",
