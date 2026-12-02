@@ -86,8 +86,8 @@ export default function HeroStage3D() {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
-    camera.position.set(0, 3.85, 6.4);
-    camera.lookAt(0, 1.0, 0.2);
+    camera.position.set(0, 4.15, 7.35);
+    camera.lookAt(0, 1.25, 0.15);
 
     // Warm fireplace key light + emerald rim + festive tree point glow
     scene.add(new THREE.AmbientLight(0xd9f2e6, 0.72));
@@ -245,8 +245,8 @@ export default function HeroStage3D() {
       // Gentle ambient rotation + pointer parallax
       const autoYaw = reduced ? 0 : Math.sin(t * 0.25) * 0.12;
       stage.rotation.y += (autoYaw + targetYaw - stage.rotation.y) * Math.min(1, dt * 4);
-      camera.position.y += (3.85 + targetPitch * 1.4 - camera.position.y) * Math.min(1, dt * 4);
-      camera.lookAt(0, 1.0, 0.2);
+      camera.position.y += (4.15 + targetPitch * 1.4 - camera.position.y) * Math.min(1, dt * 4);
+      camera.lookAt(0, 1.25, 0.15);
 
       // Twinkling tree bulbs + spinning gold star
       tree.star.rotation.y = t * 1.2;
