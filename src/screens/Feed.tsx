@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRoom } from "./Room.tsx";
 import { Avatar, Icon } from "../ui/kit.tsx";
@@ -19,12 +20,29 @@ const KIND_ICON: Record<FeedItem["kind"], string> = {
 
 export function Feed({ compact }: { compact?: boolean }) {
   const { room, player } = useRoom();
+  const [expanded, setExpanded] = useState(false);
   const items = room.feed.slice(compact ? -6 : -30).reverse();
+  const latest = items[0];
   return (
-    <section className={`feed card ${compact ? "compact" : ""}`} aria-label="Party feed">
-      <h2 className="eyebrow" style={{ margin: "0 0 10px" }}>
-        Live feed
-      </h2>
+    <section className={`feed card ${compact ? "compact" : ""} ${expanded ? "mobile-open" : ""}`} aria-label="Party feed">
+      <div className="feed-header-row">
+        <h2 className="eyebrow" style={{ margin: 0 }}>
+          Live feed
+        </h2>
+        <button
+          type="button"
+          className="link-btn show-mobile-only"
+          onClick={() => setExpanded((e) => !e)}
+        >
+          {expanded ? "Collapse" : `All (${items.length})`}
+        </button>
+      </div>
+      {latest && !expanded && (
+        <div className="feed-latest-mobile show-mobile-only">
+          <Icon slug={KIND_ICON[latest.kind]} size={20} />
+          <span className="ellipsis">{latest.text}</span>
+        </div>
+      )}
       <ol className="feed-list">
         <AnimatePresence initial={false}>
           {items.map((f) => {

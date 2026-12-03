@@ -250,6 +250,8 @@ function WrapForm({
   const [hint, setHint] = useState(initial?.hint ?? "");
   const [secret, setSecret] = useState(initial?.secret ?? "");
   const [showSecret, setShowSecret] = useState(!!initial?.secret);
+  // On phones, keep optional extras (hint, paper swatches, secret link) 1 tap away so the whole wrap form fits on one screen!
+  const [showExtras, setShowExtras] = useState(() => window.innerWidth > 640);
   const [icon, setIcon] = useState<string | null>(initial?.icon ?? null);
   const [wrap, setWrap] = useState<WrapStyle>(initial?.wrap ?? randomWrap());
   const [picker, setPicker] = useState(false);
@@ -388,6 +390,18 @@ function WrapForm({
           </div>
         </div>
 
+        {!showExtras && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost extras-toggle"
+            onClick={() => setShowExtras(true)}
+          >
+            🎨 Customize paper, shake hint or real gift link
+          </button>
+        )}
+
+        {showExtras && (
+          <>
         <label className="field">
           <span>
             Shake hint <span className="dim small">· optional, shown when people shake the box</span>
@@ -478,6 +492,8 @@ function WrapForm({
             </div>
           </div>
         </div>
+          </>
+        )}
 
         <button className="btn btn-primary btn-lg" type="submit" disabled={wrapping}>
           {title.trim() ? "Wrap it & put it under the tree" : "Pick a surprise gift for me 🎲"}

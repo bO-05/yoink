@@ -2389,3 +2389,146 @@ code {
     font-size: 11.5px;
   }
 }
+
+/* ================= Mobile-First Game Focus (zero bloat on phones, full showcase on desktop) ================= */
+.feed-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.show-mobile-only {
+  display: none;
+}
+.extras-toggle {
+  justify-content: center;
+  width: 100%;
+  border-style: dashed;
+}
+@media (max-width: 640px) {
+  .show-mobile-only {
+    display: inline-flex;
+  }
+  /* Landing: keep phones focused on jumping straight into the game — trim verbose marketing blocks */
+  .hero {
+    padding: 8px 0 18px;
+    gap: 16px;
+  }
+  .hero-art {
+    height: 220px;
+  }
+  .hero-sub {
+    font-size: 15.5px;
+    margin-bottom: 18px;
+  }
+  .steps {
+    margin-top: 8px;
+  }
+  .steps-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .step {
+    padding: 14px;
+  }
+  .step .ico {
+    width: 40px;
+    height: 40px;
+  }
+  .step h3 {
+    font-size: 16px;
+    margin: 8px 0 4px;
+  }
+  .step p {
+    font-size: 13px;
+  }
+  .uses,
+  .hood-list {
+    display: none;
+  }
+  .hood {
+    padding: 18px;
+    margin-top: 22px;
+  }
+  .hood .section-title {
+    font-size: 26px;
+    margin-bottom: 8px;
+  }
+  /* Wrapping: single-screen game flow on phones */
+  .phase-head {
+    margin: 4px 0 10px;
+  }
+  .phase-head p.muted {
+    display: none;
+  }
+  .phase-title {
+    font-size: 32px;
+    margin: 4px 0 0;
+  }
+  .wrap-preview {
+    position: static;
+  }
+  .preview-stage {
+    height: 112px;
+  }
+  .tree-card {
+    padding: 14px;
+  }
+  .tree-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tree-list li {
+    min-height: 0;
+    background: rgba(6, 16, 12, 0.55);
+    padding: 4px 10px 4px 5px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+  .tree-list li .avatar {
+    width: 24px !important;
+    height: 24px !important;
+  }
+  .tree-list li .ico {
+    width: 18px;
+    height: 18px;
+  }
+  /* Playing table: sleek 1-line live feed ticker unless tapped open */
+  .feed:not(.mobile-open) .feed-list {
+    display: none;
+  }
+  .feed-latest-mobile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--ink-2);
+  }
+  .feed {
+    padding: 12px 14px;
+  }
+  .feed-header-row {
+    margin-bottom: 6px;
+  }
+  /* Reveal: horizontal swipe awards on phone so "Who brought what" + actions sit higher */
+  .awards {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 4px;
+  }
+  .award {
+    flex: 0 0 78%;
+    scroll-snap-align: start;
+  }
+  .story {
+    padding: 16px;
+    gap: 10px;
+  }
+  .story-text {
+    font-size: 16px;
+    text-align: left;
+  }
+}

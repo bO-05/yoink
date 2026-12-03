@@ -21,7 +21,8 @@ export function Table() {
   const [eyes, setEyes] = useState<Record<string, string | null>>({});
   const [shaking, setShaking] = useState<Record<string, number>>({});
   const [hintBubble, setHintBubble] = useState<{ giftId: string; text: string } | null>(null);
-  const [show3D, setShow3D] = useState(() => hasWebGL());
+  // Default 3D table ON for desktop & Stage Mode; on narrow phones start in fast thumb-first mode with 1-tap "3D Table" toggle!
+  const [show3D, setShow3D] = useState(() => hasWebGL() && (tv || window.innerWidth > 640));
   const subscribeFx = useCallback((fn: Parameters<typeof client.onFx>[0]) => client.onFx(fn), [client]);
 
   useEffect(() => setSelected(null), [turn?.n]);
