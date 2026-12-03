@@ -2532,3 +2532,79 @@ code {
     text-align: left;
   }
 }
+
+/* ================= Compact phones (320px–420px): guaranteed 0px horizontal overflow ================= */
+@media (max-width: 440px) {
+  .topbar {
+    gap: 6px;
+    padding: 12px 0 10px;
+  }
+  .topbar .row {
+    gap: 6px;
+  }
+  .logo {
+    font-size: 18px !important;
+    gap: 6px;
+  }
+  .logo img {
+    width: 28px;
+    height: 28px;
+  }
+  .code-chip {
+    padding: 4px 8px;
+    font-size: 12.5px;
+    letter-spacing: 0.03em;
+  }
+  .code-chip .dim {
+    display: none;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+  .join-card {
+    padding: 18px 16px;
+  }
+  .avatar-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .avatar-opt .ico {
+    width: 32px;
+    height: 32px;
+  }
+  .invite,
+  .guests {
+    padding: 18px 14px;
+  }
+  .invite-code {
+    font-size: 54px;
+  }
+  .seg {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .seg button {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .wrap-form {
+    padding: 14px 12px;
+  }
+  .btn-lg {
+    padding: 14px 18px;
+    font-size: 16.5px;
+  }
+  .showdown-card {
+    padding: 18px 14px;
+  }
+  .tug-arena {
+    grid-template-columns: 62px minmax(0, 1fr) 62px;
+    gap: 6px;
+  }
+  .tug-name {
+    max-width: 62px;
+    font-size: 12.5px;
+  }
+}
