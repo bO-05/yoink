@@ -2404,6 +2404,8 @@ code {
   justify-content: center;
   width: 100%;
   border-style: dashed;
+  white-space: normal;
+  text-align: center;
 }
 @media (max-width: 640px) {
   .show-mobile-only {
